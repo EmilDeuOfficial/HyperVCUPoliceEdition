@@ -1,7 +1,7 @@
 
 
-#include "pins.h"
-#include "fingerprint.h"
+#include "config/pins.h"
+#include "fingerprint/fingerprint.h"
 // Adafruit_Fingerprint finger = Adafruit_Fingerprint(&FP_SERIAL);
 FingerprintReader* FingerprintReader::instance = 0;
 TaskHandle_t* FingerprintReader::taskHandle;

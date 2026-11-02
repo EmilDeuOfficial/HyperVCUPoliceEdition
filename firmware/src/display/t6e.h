@@ -1,6 +1,6 @@
 #ifndef t6e_H_
 #define t6e_H_
-#include "vcu.h"
+#include "vcu/vcu.h"
 
 class T6E : public VehicleControls{
 public:

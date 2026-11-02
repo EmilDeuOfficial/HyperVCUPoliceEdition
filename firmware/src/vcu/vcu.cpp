@@ -1,4 +1,4 @@
-#include "vcu.h"
+#include "vcu/vcu.h"
 #include <ArduinoNvs.h>
 
 TaskHandle_t* VCU::taskHandle;
@@ -120,6 +120,7 @@ void VCU::task(void * pvParameters){
                 vescOk &= vesc.getVescValues(); // Update values
                 lastSpeed = curSpeedKmh;
                 curSpeedKmh = abs(vesc.data.rpm * rpmToKmh); // Absolute speed
+                if(vescOk) updateEnergy();
             }
 
         }else{
@@ -176,6 +177,7 @@ void VCU::task(void * pvParameters){
         
 
         curBmsdata = controls.getBMS()->getBmsBasicData();
+        remainingWh = curBmsdata.CapacityRemainWh / 10.0f; // BMS reports 0.1Wh
 
         updateLights();
         updateDisplayState();
@@ -194,6 +196,27 @@ void VCU::task(void * pvParameters){
         if(locked){
             controls.currentDisplay.errors |= VCUERR_LOCKED;
         }
+    }
+}
+
+void VCU::updateEnergy(){
+    uint32_t now = millis();
+    float dt = (now - lastEnergyMs) / 1000.0f;
+    lastEnergyMs = now;
+    if(dt <= 0 || dt > 1.0f){
+        return; // First call or long gap
+    }
+    float v = vesc.data.inpVoltage, a = vesc.data.avgInputCurrent;
+    powerW = (isfinite(v) && isfinite(a)) ? v * a : 0;
+
+    float dKm = curSpeedKmh * dt / 3600.0f;
+    if(dKm > 0){
+        float keep = 1.0f - min(1.0f, dKm / consumptionWindowKm);
+        windowWh = windowWh * keep + powerW * dt / 3600.0f;
+        windowKm = windowKm * keep + dKm;
+    }
+    if(windowKm > 0.05f){
+        whPerKm = max(minWhPerKm, windowWh / windowKm);
     }
 }
 

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0f1d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Hyper VCU Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="dash">
+  <div class="offline" id="offline" hidden>No connection to the VCU</div>
+
+  <header class="dash-top">
+    <span class="chip mode-chip" id="mode">Mode -</span>
+    <span class="chip info" id="chipMaster" hidden>Master</span>
+    <span class="chip ok" id="chipZero" hidden>Zero start</span>
+    <span class="chip warn" id="chipLock" hidden>Locked</span>
+    <span class="chip warn" id="chipErr" hidden>Fault</span>
+    <span class="spacer"></span>
+    <div class="turn" aria-label="Indicators">
+      <svg id="indL" viewBox="0 0 24 24"><path d="M3 12 12 3v5.5h9v7h-9V21z"/></svg>
+      <svg id="indR" viewBox="0 0 24 24"><path d="M21 12 12 3v5.5H3v7h9V21z"/></svg>
+    </div>
+    <a class="tool" href="index.html">Settings</a>
+    <button class="tool" id="fs" type="button" aria-label="Toggle fullscreen" title="Fullscreen">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </header>
+
+  <main class="dash-main">
+    <section class="speed" aria-label="Speed">
+      <div class="readout">
+        <div class="value" id="kmh">0</div>
+        <div class="unit">km/h</div>
+      </div>
+      <div class="bar" id="bar" role="presentation"></div>
+      <div class="bar-scale"><span>0</span><span id="barMax">25 km/h</span></div>
+    </section>
+
+    <section class="tiles" aria-label="Vehicle data">
+      <div class="tile" id="tBat">
+        <div class="label">Battery</div>
+        <div class="val"><span id="soc">-</span><small>%</small></div>
+        <div class="meter"><b id="socBar"></b></div>
+        <div class="sub" id="bvolt">-</div>
+      </div>
+      <div class="tile" id="tRange">
+        <div class="label">Range</div>
+        <div class="val"><span id="range">-</span><small>km</small></div>
+        <div class="sub" id="remWh">-</div>
+      </div>
+      <div class="tile" id="tPower">
+        <div class="label">Power</div>
+        <div class="val"><span id="watt">-</span><small>W</small></div>
+        <div class="sub" id="ibat">-</div>
+      </div>
+      <div class="tile" id="tCons">
+        <div class="label">Consumption</div>
+        <div class="val"><span id="whkm">-</span><small>Wh/km</small></div>
+        <div class="sub" id="duty">-</div>
+      </div>
+      <div class="tile" id="tMot">
+        <div class="label">Motor</div>
+        <div class="val"><span id="tmot">-</span><small>°C</small></div>
+        <div class="sub" id="tmotSub">-</div>
+      </div>
+      <div class="tile" id="tFet">
+        <div class="label">Controller</div>
+        <div class="val"><span id="tfet">-</span><small>°C</small></div>
+        <div class="sub" id="tfetSub">-</div>
+      </div>
+    </section>
+  </main>
+
+<script src="common.js"></script>
+<script src="dash.js"></script>
+</body>
+</html>

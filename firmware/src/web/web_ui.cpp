@@ -1,0 +1,358 @@
+#include "web/web_ui.h"
+#include <ArduinoNvs.h>
+#include <AsyncOTA.h>
+
+// Files from src/web/site, embedded by platformio.ini (board_build.embed_txtfiles).
+// The symbol name is the path with every non alphanumeric character replaced by an underscore.
+#define EMBEDDED(name, symbol) extern const char name[] asm("_binary_src_web_site_" symbol "_start")
+EMBEDDED(indexHtml, "index_html");
+EMBEDDED(dashHtml, "dash_html");
+EMBEDDED(styleCss, "style_css");
+EMBEDDED(commonJs, "common_js");
+EMBEDDED(configJs, "config_js");
+EMBEDDED(dashJs, "dash_js");
+
+VCU* WebUI::vcu = nullptr;
+static VCU* theVcu = nullptr; // Handlers are plain functions and reach the VCU through this pointer
+AsyncWebServer WebUI::server(80);
+
+static const char* hostname = "hypervcu";
+static const char* defaultApSsid = "Hyper VCU";
+static const char* defaultApPass = "hypervcu";
+static const IPAddress apIP(10, 13, 37, 1);
+
+static const String nvskey_SSID = "SSID";
+static const String nvskey_WIFIPASS = "WPASS";
+static const String nvskey_APPASS = "APASS";
+static const String nvskey_APSSID = "APSSID";
+static const String nvskey_APHIDDEN = "APHIDE";
+
+static uint8_t clearFpCount = 0;
+
+// ---------- Helpers ----------
+
+static float fin(float v){
+    return isfinite(v) ? v : 0.0f;
+}
+
+// Minimal JSON string escaping for user supplied text (WiFi names, passwords)
+static String jsonStr(const String& in){
+    String out = "\"";
+    for(size_t i = 0; i < in.length(); i++){
+        char c = in[i];
+        if(c == '"' || c == '\\'){ out += '\\'; out += c; }
+        else if((uint8_t)c < 0x20){ out += ' '; }
+        else{ out += c; }
+    }
+    out += '"';
+    return out;
+}
+
+static void sendOk(AsyncWebServerRequest* request){
+    request->send(200, "application/json", "{\"ok\":true}");
+}
+
+static void sendError(AsyncWebServerRequest* request, int code, const char* message){
+    String body = "{\"ok\":false,\"error\":" + jsonStr(message) + "}";
+    request->send(code, "application/json", body);
+}
+
+static void sendPage(AsyncWebServerRequest* request, const char* type, const char* content){
+    AsyncWebServerResponse* response = request->beginResponse(200, type, (const uint8_t*)content, strlen(content));
+    response->addHeader("Cache-Control", "no-cache"); // New firmware must not be served stale pages
+    request->send(response);
+}
+
+static String fingerStatus(FingerprintReader* fp){
+    FingerprintReader::EnrollStep step = fp->getEnrollState();
+    if(step != FingerprintReader::EnrollStep::none){
+        switch(step){
+            case FingerprintReader::EnrollStep::started: return "Starting enrollment...";
+            case FingerprintReader::EnrollStep::waitfirst: return "Place finger";
+            case FingerprintReader::EnrollStep::waitremove: return "Remove finger";
+            case FingerprintReader::EnrollStep::waitsecond: return "Place finger again";
+            case FingerprintReader::EnrollStep::processing: return "Processing";
+            case FingerprintReader::EnrollStep::success: return "Finger added successfully";
+            case FingerprintReader::EnrollStep::error: return "Error during enroll process. Try again";
+            default: break;
+        }
+    }
+    int32_t last = fp->getLastFingerState();
+    if(last >= 0){
+        return "Last finger: " + String(last);
+    }
+    int32_t err = -last;
+    if(err == FINGERPRINT_NOFINGER) return "No finger";
+    if(err == FINGERPRINT_PACKETRECIEVEERR) return "Comm error";
+    if(err == FINGERPRINT_NOTFOUND) return "Unknown finger";
+    if(err == FINGERPRINT_IMAGEFAIL || err == FINGERPRINT_INVALIDIMAGE || err == FINGERPRINT_FEATUREFAIL || err == FINGERPRINT_IMAGEMESS) return "Imaging error";
+    return "Unknown error: " + String(err);
+}
+
+// ---------- API: live state ----------
+
+static void handleState(AsyncWebServerRequest* request){
+    VCU* v = theVcu;
+    BMS* bms = v->controls.getBMS();
+    bool bmsOk = bms && bms->getBmsConnected();
+    packBasicInfoStruct basic = {};
+    packCellInfoStruct cells = {};
+    if(bmsOk){
+        basic = bms->getBmsBasicData();
+        cells = bms->getBmsCellData();
+    }
+    const VehicleControls::ControlState& ctl = v->getControlState();
+    float maxKmh = v->curDriveMode ? v->curDriveMode->maxSpeed : 0;
+    float volt = fin(v->vesc.data.inpVoltage);
+    float ibat = fin(v->vesc.data.avgInputCurrent);
+    FingerprintReader* fp = v->fingerprint;
+    bool fpOk = fp && fp->getConnected();
+
+    String json;
+    json.reserve(1400);
+    char buf[512];
+    snprintf(buf, sizeof(buf),
+        "{\"v\":\"%s\",\"up\":%lu,\"vesc\":%d,\"bms\":%d,\"locked\":%d,\"master\":%d,\"zero\":%d,\"conn\":%d,"
+        "\"mode\":%u,\"walk\":%u,\"brake\":%u,\"ind\":%u,\"light\":%u,\"thr\":%.2f,"
+        "\"kmh\":%.1f,\"maxKmh\":%.0f,\"duty\":%.3f,",
+        VERSIONSTR, (unsigned long)(millis() / 1000), v->vescOk, bmsOk, v->locked, v->masterMode, v->zerostart, ctl.connected,
+        ctl.mode, ctl.specialmode, ctl.brake, ctl.indicators, ctl.light, fin(ctl.throttle),
+        fin(v->getSpeedKmh()), maxKmh, fin(v->vesc.data.dutyCycleNow));
+    json += buf;
+    snprintf(buf, sizeof(buf),
+        "\"volt\":%.2f,\"ibat\":%.2f,\"imot\":%.2f,\"watt\":%.0f,"
+        "\"tfet\":%.1f,\"tmot\":%.1f,\"tmotWarn\":%.0f,\"tfetWarn\":%.0f,\"fault\":%d,",
+        volt, ibat, fin(v->vesc.data.avgMotorCurrent), fin(v->getPowerW()),
+        fin(v->vesc.data.tempMosfet), fin(v->vesc.data.tempMotor), v->warnTempMot, v->warnTempMos, (int)v->vesc.data.error);
+    json += buf;
+    snprintf(buf, sizeof(buf),
+        "\"soc\":%u,\"remWh\":%.0f,\"bvolt\":%.2f,\"bamp\":%.2f,\"bmsTemp\":%.1f,"
+        "\"whkm\":%.1f,\"range\":%.1f,\"err\":%u,",
+        basic.CapacityRemainPercent, fin(v->getRemainingWh()), basic.Volts / 1000.0f, basic.Amps / 1000.0f, basic.Temp1 / 10.0f,
+        fin(v->getWhPerKm()), fin(v->getRangeKm()), v->controls.currentDisplay.errors);
+    json += buf;
+
+    json += "\"cells\":[";
+    for(uint8_t i = 0; i < cells.NumOfCells; i++){
+        snprintf(buf, sizeof(buf), "%s%.3f", i ? "," : "", cells.CellVolt[i] / 1000.0f);
+        json += buf;
+    }
+    json += "],";
+
+    snprintf(buf, sizeof(buf),
+        "\"target\":%.1f,\"perr\":%.2f,\"ierr\":%.1f,\"derr\":%.2f,\"fpPresent\":%d,\"fp\":",
+        fin(v->lastCurrent), fin(v->speedPv), fin(v->speedIv), fin(v->speedDv), fpOk);
+    json += buf;
+    json += jsonStr(fpOk ? fingerStatus(fp) : String(""));
+    json += "}";
+
+    request->send(200, "application/json", json);
+}
+
+// ---------- API: drive mode configuration ----------
+
+static void handleConfigGet(AsyncWebServerRequest* request){
+    VCU* v = theVcu;
+    String json = "{\"modes\":[";
+    char buf[128];
+    for(uint8_t m = 0; m < VCU::NUMDRIVESUBMODES; m++){
+        json += m ? ",[" : "[";
+        for(uint8_t i = 0; i < VCU::NUMDRIVEMODES; i++){
+            const VCU::DriveMode& d = v->driveModes[m][i];
+            snprintf(buf, sizeof(buf), "%s{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d}", i ? "," : "", d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart);
+            json += buf;
+        }
+        json += "]";
+    }
+    snprintf(buf, sizeof(buf), "],\"pid\":{\"p\":%.2f,\"i\":%.2f,\"d\":%.2f,", v->speedP, v->speedI, v->speedD);
+    json += buf;
+    snprintf(buf, sizeof(buf), "\"ilim\":%.0f,\"ilimneg\":%.0f},", v->speedIlim, v->speedIlimneg);
+    json += buf;
+    snprintf(buf, sizeof(buf), "\"brake\":{\"reg\":%.1f,\"off\":%.1f,\"ramp\":%.1f}}", v->brakeCurrent, v->offThrottleBrake, v->brakeRamp);
+    json += buf;
+    request->send(200, "application/json", json);
+}
+
+// Applies one "key=value" pair. Returns false for unknown keys.
+static bool applyConfigParam(VCU* v, const String& key, const String& value){
+    float f = value.toFloat();
+    int set, idx;
+    char field[8];
+    if(sscanf(key.c_str(), "m%d_%d_%7s", &set, &idx, field) == 3 && set >= 0 && set < VCU::NUMDRIVESUBMODES && idx >= 0 && idx < VCU::NUMDRIVEMODES){
+        VCU::DriveMode& d = v->driveModes[set][idx];
+        if(!strcmp(field, "cur")){ d.maxCurrent = constrain(f, 0.0f, 100.0f); return true; }
+        if(!strcmp(field, "spd")){ d.maxSpeed = constrain(f, 0.0f, 100.0f); return true; }
+        if(!strcmp(field, "cm")){ d.currentMode = f != 0; return true; }
+        if(!strcmp(field, "zs")){ d.zeroStart = f != 0; return true; }
+        return false;
+    }
+    if(key == "pid_p"){ v->speedP = constrain(f, 0.0f, 2000.0f); return true; }
+    if(key == "pid_i"){ v->speedI = constrain(f, 0.0f, 2000.0f); return true; }
+    if(key == "pid_d"){ v->speedD = constrain(f, 0.0f, 2000.0f); return true; }
+    if(key == "pid_ilim"){ v->speedIlim = f; return true; }
+    if(key == "pid_ilimneg"){ v->speedIlimneg = f; return true; }
+    if(key == "brk_reg"){ v->brakeCurrent = constrain(f, 0.0f, 150.0f); return true; }
+    if(key == "brk_off"){ v->offThrottleBrake = constrain(f, 0.0f, 150.0f); return true; }
+    if(key == "brk_ramp"){ v->brakeRamp = constrain(f, 0.0f, 250.0f); return true; }
+    return false;
+}
+
+static void handleConfigPost(AsyncWebServerRequest* request){
+    VCU* v = theVcu;
+    bool any = false;
+    for(size_t i = 0; i < request->params(); i++){
+        const AsyncWebParameter* p = request->getParam(i);
+        if(!p->isPost()) continue;
+        if(!applyConfigParam(v, p->name(), p->value())){
+            sendError(request, 400, "Unknown setting");
+            return;
+        }
+        any = true;
+    }
+    if(!any){
+        sendError(request, 400, "No setting sent");
+        return;
+    }
+    sendOk(request);
+}
+
+// ---------- API: WiFi, fingerprint, system ----------
+
+static void handleWifiGet(AsyncWebServerRequest* request){
+    String json = "{\"ssid\":" + jsonStr(NVS.getString(nvskey_SSID, ""));
+    json += ",\"pass\":" + jsonStr(NVS.getString(nvskey_WIFIPASS, ""));
+    json += ",\"apssid\":" + jsonStr(NVS.getString(nvskey_APSSID, defaultApSsid));
+    json += ",\"appass\":" + jsonStr(NVS.getString(nvskey_APPASS, defaultApPass));
+    json += ",\"hidden\":" + String(NVS.getInt(nvskey_APHIDDEN, 0) ? 1 : 0) + "}";
+    request->send(200, "application/json", json);
+}
+
+static void handleWifiPost(AsyncWebServerRequest* request){
+    auto param = [&](const char* name) -> String {
+        return request->hasParam(name, true) ? request->getParam(name, true)->value() : String("");
+    };
+    String ssid = param("ssid"), pass = param("pass"), apssid = param("apssid"), appass = param("appass");
+    if(apssid.isEmpty()){
+        sendError(request, 400, "The access point needs a name");
+        return;
+    }
+    if(appass.length() > 0 && appass.length() < 8){
+        sendError(request, 400, "The access point password needs at least 8 characters");
+        return;
+    }
+    bool ok = NVS.setString(nvskey_SSID, ssid, false);
+    ok &= NVS.setString(nvskey_WIFIPASS, pass, false);
+    ok &= NVS.setString(nvskey_APSSID, apssid, false);
+    ok &= NVS.setString(nvskey_APPASS, appass, false);
+    ok &= NVS.setInt(nvskey_APHIDDEN, static_cast<int64_t>(param("hidden").toInt() ? 1 : 0), false);
+    ok &= NVS.commit();
+    if(ok) sendOk(request);
+    else sendError(request, 500, "Writing to flash failed");
+}
+
+static void handleFingerprint(AsyncWebServerRequest* request, const String& action){
+    VCU* v = theVcu;
+    FingerprintReader* fp = v->fingerprint;
+    if(!fp || !fp->getConnected()){
+        sendError(request, 409, "No fingerprint reader connected");
+        return;
+    }
+    int slot = request->hasParam("slot", true) ? request->getParam("slot", true)->value().toInt() : 0;
+    slot = constrain(slot, 0, 300);
+    if(action == "add"){
+        fp->startEnrollment(slot); // Runs in the fingerprint task
+    }else if(action == "delete"){
+        fp->deleteFinger(slot);
+    }else if(action == "clear"){
+        fp->clearAllFingers();
+    }else{
+        sendError(request, 404, "Unknown action");
+        return;
+    }
+    sendOk(request);
+}
+
+static void restartLater(void*){
+    vTaskDelay(pdMS_TO_TICKS(600));
+    esp_restart();
+}
+
+// ---------- Setup ----------
+
+void WebUI::setupWifi(){
+    WiFi.setHostname(hostname);
+
+    // Try to join the stored network first
+    String wifissid = NVS.getString(nvskey_SSID, "");
+    String wifipass = NVS.getString(nvskey_WIFIPASS, "");
+    if(!wifissid.isEmpty()){
+        WiFi.begin(wifissid, wifipass);
+        Serial.print("Joining stored WiFi network");
+        uint8_t timeout = 10;
+        do{
+            vTaskDelay(500);
+            Serial.print(".");
+            timeout--;
+        }while(timeout && WiFi.status() != WL_CONNECTED);
+        Serial.println();
+    }
+
+    // Not connected: open the own access point
+    if(WiFi.status() != WL_CONNECTED){
+        Serial.println("Starting access point");
+        WiFi.mode(WIFI_AP);
+        vTaskDelay(100);
+        WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
+        String apPass = NVS.getString(nvskey_APPASS, defaultApPass);
+        String apSsid = NVS.getString(nvskey_APSSID, defaultApSsid);
+        int apHidden = NVS.getInt(nvskey_APHIDDEN, 0);
+        WiFi.softAP(apSsid, apPass, 11, apHidden);
+    }else if(!MDNS.begin(hostname)){
+        Serial.println("Error setting up MDNS responder");
+    }
+
+    bool apMode = WiFi.getMode() == WIFI_AP;
+    Serial.print(apMode ? "Access point IP: " : "Client IP: ");
+    Serial.println(apMode ? WiFi.softAPIP() : WiFi.localIP());
+}
+
+void WebUI::setupPages(){
+    server.on("/", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "text/html", indexHtml); });
+    server.on("/index.html", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "text/html", indexHtml); });
+    server.on("/dash", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "text/html", dashHtml); });
+    server.on("/dash.html", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "text/html", dashHtml); });
+    server.on("/style.css", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "text/css", styleCss); });
+    server.on("/common.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", commonJs); });
+    server.on("/config.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", configJs); });
+    server.on("/dash.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", dashJs); });
+}
+
+void WebUI::setupApi(){
+    server.on("/api/state", HTTP_GET, handleState);
+    server.on("/api/config", HTTP_GET, handleConfigGet);
+    server.on("/api/config", HTTP_POST, handleConfigPost);
+    server.on("/api/save", HTTP_POST, [](AsyncWebServerRequest* r){
+        theVcu->saveSettings();
+        sendOk(r);
+    });
+    server.on("/api/wifi", HTTP_GET, handleWifiGet);
+    server.on("/api/wifi", HTTP_POST, handleWifiPost);
+    server.on("/api/fp/add", HTTP_POST, [](AsyncWebServerRequest* r){ handleFingerprint(r, "add"); });
+    server.on("/api/fp/delete", HTTP_POST, [](AsyncWebServerRequest* r){ handleFingerprint(r, "delete"); });
+    server.on("/api/fp/clear", HTTP_POST, [](AsyncWebServerRequest* r){ handleFingerprint(r, "clear"); });
+    server.on("/api/reboot", HTTP_POST, [](AsyncWebServerRequest* r){
+        sendOk(r);
+        xTaskCreate(restartLater, "reboot", 2048, NULL, 1, NULL);
+    });
+}
+
+void WebUI::setup(VCU* vcu){
+    WebUI::vcu = vcu;
+    theVcu = vcu;
+    setupWifi();
+    setupPages();
+    setupApi();
+    server.onNotFound([](AsyncWebServerRequest* r){ r->send(404, "text/plain", "Not found"); });
+    server.begin();
+    AsyncOTA.begin(&server); // Firmware upload at /ota
+}

@@ -1,4 +1,4 @@
-#include "t6e.h"
+#include "display/t6e.h"
 
 
 T6E::T6E(BMS& bms) : bms(bms){

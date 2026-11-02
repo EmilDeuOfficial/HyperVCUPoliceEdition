@@ -21,7 +21,8 @@ A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmwa
 - **Master Finger** - Fingers with id below 10 enable the master modes
 - **VESC Control** - Current, brake and speed control via UART, limits read directly from the VESC config
 - **Battery Level** - Reads charge level from the original JBD BMS via BLE
-- **Web Interface** - ESPUI based configuration over WiFi, connects to an existing AP or falls back to a standalone AP (password and hidden SSID supported)
+- **Web Interface** - Settings app in plain HTML/CSS/JS over WiFi, connects to an existing AP or falls back to a standalone AP (password and hidden SSID supported)
+- **Phone Dashboard** - Speed, power, battery, range and temperatures in portrait and landscape
 - **Firmware Updates** - USB and OTA
 
 ---
@@ -58,7 +59,21 @@ In standalone AP mode:
 1. Connect to the WiFi `Hyper VCU`, default password `hypervcu`
 2. Open `http://10.13.37.1` in a browser
 
-Each drive mode has its own card with max current, max speed, current/speed control mode and a zero start switch. Press **Save** to store the settings.
+Each drive mode has its own card with max current, max speed, current/speed control mode and a zero start switch. Changes apply immediately, **Save to flash** keeps them after a restart.
+
+### Phone Dashboard
+
+Open `http://10.13.37.1/dash.html` (or the **Open dashboard** button in the settings) on the phone and mount it on the handlebar. The layout follows the phone orientation:
+
+- Speed with a light bar that fills up to the max speed of the active mode
+- Battery charge, estimated range, power, consumption, motor and controller temperature
+- Drive mode, master mode, zero start, lock, fault and indicator state
+
+The range is the BMS energy left divided by the average consumption of the last few kilometers.
+
+### Try the Web Interface on a PC
+
+Open `firmware/src/web/site/index.html` or `dash.html` directly in a browser. Outside the VCU the pages run on simulated data, so no hardware is needed. Adding `?demo` to the address forces the simulation.
 
 ### Controls
 
@@ -211,39 +226,48 @@ UART between controller and display, 9600 baud, 20 byte frames every 50ms, XOR c
 ## File Structure
 
 ```
-firmware\
-  platformio.ini         <- build environments (USB and OTA)
-  platformio_upload.py   <- OTA upload script
-  include\
-    pins.h               <- pin mapping and version
-    vcu.h                <- drive modes, VCU and display interface
-    t6e.h                <- Joyor T6E display protocol
-    ui.h                 <- web interface
-    fingerprint.h        <- R503 fingerprint reader
-    jbd_bms.h            <- JBD BMS over BLE
-    jbd_bms_data.h       <- JBD BMS data structures
-  src\
-    main.cpp             <- setup and task start
-    vcu.cpp              <- motor control, lights, locking
-    t6e.cpp              <- display communication
-    ui.cpp               <- ESPUI web interface and WiFi
-    fingerprint.cpp
-    jbd_bms.cpp
-    jbd_bms_data.cpp
-hardware\
-  README.md              <- hardware notes
-  V1.1\                  <- board V1.1 notes and schematic (PDF)
-  V1.3\                  <- board V1.3 notes and schematic (PDF)
-LICENSE                  <- GPL-3.0
+firmware/
+  platformio.ini            <- build environments (USB and OTA)
+  scripts/
+    ota_upload.py           <- OTA upload script
+  src/
+    main.cpp                <- setup and task start
+    config/
+      pins.h                <- pin mapping and version
+    vcu/
+      vcu.h, vcu.cpp       <- motor control, drive modes, lights, locking, range
+    display/
+      t6e.h, t6e.cpp        <- Joyor T6E display protocol
+    bms/
+      jbd_bms.h, .cpp       <- JBD BMS over BLE
+      jbd_bms_data.h, .cpp  <- JBD BMS data structures
+    fingerprint/
+      fingerprint.h, .cpp   <- R503 fingerprint reader
+    web/
+      web_ui.h, web_ui.cpp  <- WiFi, web server and JSON API
+      site/
+        index.html          <- settings app
+        config.js           <- settings app logic
+        dash.html           <- phone dashboard
+        dash.js             <- phone dashboard logic
+        style.css           <- shared styles
+        common.js           <- shared helpers and demo data
+hardware/
+  README.md                 <- hardware notes
+  v1.1/                     <- board v1.1 notes and schematic
+  v1.3/                     <- board v1.3 notes and schematic
+LICENSE                     <- GPL-3.0
 README.md
 ```
+
+The files in `firmware/src/web/site` are embedded into the firmware at build time.
 
 ---
 
 ## Building
 
 ```
-cd Firmware
+cd firmware
 pio run -e esp32s3_usb -t upload
 ```
 
@@ -259,7 +283,10 @@ pio run -e esp32s3_ota -t upload
 
 ### v0.1.10
 - Master modes without fingerprint reader are now entered with 3 fast mode button presses followed by the left indicator (replaces the walk mode trigger)
-- Web interface: one card per drive mode, per mode zero start switch with clearer label, modes numbered 1-3, grouped PID and regen settings, master and zero start state on the status page
+- New web interface in HTML/CSS/JS (replaces ESPUI) with per mode zero start switch, grouped settings, live status and WiFi/fingerprint pages
+- New phone dashboard for portrait and landscape with speed, power, battery, range and temperatures
+- Range estimate from BMS energy and recent consumption
+- Restructured source tree into modules
 - Fixed VESC config sometimes not being read when started after the VCU
 
 ### v0.1.9

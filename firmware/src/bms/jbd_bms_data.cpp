@@ -1,5 +1,5 @@
 #include <Arduino.h>
-#include "jbd_bms_data.h"
+#include "bms/jbd_bms_data.h"
 
 /**
  * Parser partially based on https://github.com/A-damW/JBD_BMS_BLE_VESC_EXPRESS_BRIDGE

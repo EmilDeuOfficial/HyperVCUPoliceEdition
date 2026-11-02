@@ -3,7 +3,7 @@
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
-#include "jbd_bms_data.h"
+#include "bms/jbd_bms_data.h"
 
 extern NimBLEAddress bmsClientAddr;
 void jbdBmsTask(void * pvParameters);

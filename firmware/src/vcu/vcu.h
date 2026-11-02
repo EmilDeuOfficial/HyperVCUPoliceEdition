@@ -1,10 +1,10 @@
 #ifndef vcu_H_
 #define vcu_H_
 #include "Arduino.h"
-#include "jbd_bms.h"
+#include "bms/jbd_bms.h"
 #include "VescUart.h"
-#include "pins.h"
-#include "fingerprint.h"
+#include "config/pins.h"
+#include "fingerprint/fingerprint.h"
 
 
 #define VCUERR_LOCKED 0x01
@@ -201,6 +201,14 @@ public:
     uint8_t getMotorPoles();
     float getWheelDiam();
 
+    // Live values for the web interface
+    float getSpeedKmh(){ return curSpeedKmh; }
+    float getPowerW(){ return powerW; }           // Battery power, negative while regenerating
+    float getWhPerKm(){ return whPerKm; }         // Recent average consumption
+    float getRemainingWh(){ return remainingWh; } // Energy left in the battery according to the BMS
+    float getRangeKm(){ return remainingWh / whPerKm; }
+    const VehicleControls::ControlState& getControlState(){ return curControlState; }
+
 protected:
     void task(void * pvParameters);
     LightState curLightState;
@@ -221,6 +229,18 @@ protected:
     float curSpeedKmh = 0;
 
     bool zerostartWait = false;
+
+    // Consumption and range estimate. Energy and distance are summed over a sliding window
+    // of roughly consumptionWindowKm so the estimate follows the current riding style.
+    void updateEnergy();
+    static constexpr float consumptionWindowKm = 3.0f;
+    static constexpr float minWhPerKm = 5.0f;
+    float powerW = 0;
+    float whPerKm = 20.0f;      // Start value until enough distance is driven
+    float remainingWh = 0;
+    float windowWh = 10.0f;
+    float windowKm = 0.5f;
+    uint32_t lastEnergyMs = 0;
 
     // Master mode gesture without fingerprint reader: 3 fast mode presses, then left indicator
     const uint32_t modePressMaxGapMs = 500;      // Max time between two mode presses

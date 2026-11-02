@@ -1,12 +1,12 @@
 #include <Arduino.h>
-#include "jbd_bms.h"
-#include "pins.h"
+#include "bms/jbd_bms.h"
+#include "config/pins.h"
 #include <tuple>
 #include <array>
-#include "fingerprint.h"
-#include "ui.h"
+#include "fingerprint/fingerprint.h"
+#include "web/web_ui.h"
 #include <ArduinoNvs.h>
-#include "t6e.h"
+#include "display/t6e.h"
 
 SET_LOOP_TASK_STACK_SIZE(4096)
 
@@ -83,8 +83,7 @@ void setup()
     fp.run(); // Start fingerprint task
     vcu.run(); // Start VCU task
 
-    WEBGUI::setup(&vcu);
-    WEBGUI::run(&vcu);
+    WebUI::setup(&vcu);
 }
 
 void loop()

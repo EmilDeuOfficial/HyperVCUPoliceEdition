@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0f1d">
+  <title>Hyper VCU</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="app-head">
+    <h1 class="brand">Hyper VCU <small id="version"></small></h1>
+    <span class="chip" id="linkState">Connecting</span>
+    <span class="spacer"></span>
+    <a class="btn" href="dash.html">Open dashboard</a>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="status" aria-selected="true">Status</button>
+    <button class="tab" role="tab" data-tab="modes" aria-selected="false">Drive modes</button>
+    <button class="tab" role="tab" data-tab="fingerprint" aria-selected="false">Fingerprint</button>
+    <button class="tab" role="tab" data-tab="system" aria-selected="false">System</button>
+  </nav>
+
+  <!-- ===== Status ===== -->
+  <section class="pane" id="pane-status">
+    <div class="grid cols">
+      <div class="card">
+        <h2>Motor controller</h2>
+        <dl class="kv">
+          <dt>Connection</dt><dd id="s-vesc">-</dd>
+          <dt>Speed</dt><dd id="s-kmh">-</dd>
+          <dt>Power</dt><dd id="s-watt">-</dd>
+          <dt>Battery voltage</dt><dd id="s-volt">-</dd>
+          <dt>Battery current</dt><dd id="s-ibat">-</dd>
+          <dt>Motor current</dt><dd id="s-imot">-</dd>
+          <dt>Duty cycle</dt><dd id="s-duty">-</dd>
+          <dt>Motor temperature</dt><dd id="s-tmot">-</dd>
+          <dt>Controller temperature</dt><dd id="s-tfet">-</dd>
+          <dt>Fault code</dt><dd id="s-fault">-</dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h2>Battery</h2>
+        <dl class="kv">
+          <dt>BMS</dt><dd id="s-bms">-</dd>
+          <dt>Charge</dt><dd id="s-soc">-</dd>
+          <dt>Energy left</dt><dd id="s-wh">-</dd>
+          <dt>Consumption</dt><dd id="s-whkm">-</dd>
+          <dt>Estimated range</dt><dd id="s-range">-</dd>
+          <dt>Pack voltage</dt><dd id="s-bvolt">-</dd>
+          <dt>Pack current</dt><dd id="s-bamp">-</dd>
+          <dt>Pack temperature</dt><dd id="s-btemp">-</dd>
+        </dl>
+        <div class="cells" id="cells"></div>
+      </div>
+
+      <div class="card">
+        <h2>Vehicle</h2>
+        <dl class="kv">
+          <dt>Display link</dt><dd id="s-conn">-</dd>
+          <dt>Drive mode</dt><dd id="s-mode">-</dd>
+          <dt>Master mode</dt><dd id="s-master">-</dd>
+          <dt>Zero start override</dt><dd id="s-zero">-</dd>
+          <dt>Locked</dt><dd id="s-locked">-</dd>
+          <dt>Throttle</dt><dd id="s-thr">-</dd>
+          <dt>Brake</dt><dd id="s-brake">-</dd>
+          <dt>Uptime</dt><dd id="s-up">-</dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h2>Speed controller</h2>
+        <dl class="kv">
+          <dt>Current target</dt><dd id="s-target">-</dd>
+          <dt>P error</dt><dd id="s-perr">-</dd>
+          <dt>I error</dt><dd id="s-ierr">-</dd>
+          <dt>D error</dt><dd id="s-derr">-</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Drive modes ===== -->
+  <section class="pane" id="pane-modes" hidden>
+    <p class="hint">Changes apply immediately. Use <b>Save to flash</b> to keep them after a restart. Stay inside the limits of the VESC and the hardware.</p>
+
+    <div class="seg" role="group" aria-label="Mode set">
+      <button type="button" id="set-normal" aria-pressed="true">Normal modes</button>
+      <button type="button" id="set-master" class="master" aria-pressed="false">Master modes</button>
+    </div>
+
+    <div class="grid cols" id="modeCards"></div>
+
+    <h2 class="section-title">Regen braking</h2>
+    <div class="card">
+      <label class="field"><span>Brake regen current</span>
+        <span class="num"><input type="number" min="0" max="150" step="1" data-key="brk_reg"><em>A</em></span>
+        <small>Current applied while the brake lever is pulled.</small></label>
+      <label class="field"><span>Off-throttle regen current</span>
+        <span class="num"><input type="number" min="0" max="150" step="1" data-key="brk_off"><em>A</em></span>
+        <small>Current applied when the throttle is released. 0 disables coasting regen.</small></label>
+      <label class="field"><span>Brake ramp</span>
+        <span class="num"><input type="number" min="0" max="250" step="1" data-key="brk_ramp"><em>A/s</em></span>
+        <small>How fast the brake current builds up. 0 applies it at once.</small></label>
+    </div>
+
+    <details class="adv">
+      <summary>Speed controller tuning</summary>
+      <div class="card">
+        <label class="field"><span>P</span><span class="num"><input type="number" min="0" max="2000" step="1" data-key="pid_p"><em></em></span></label>
+        <label class="field"><span>I</span><span class="num"><input type="number" min="0" max="2000" step="0.1" data-key="pid_i"><em></em></span></label>
+        <label class="field"><span>D</span><span class="num"><input type="number" min="0" max="2000" step="1" data-key="pid_d"><em></em></span></label>
+        <label class="field"><span>I limit (not saved)</span><span class="num"><input type="number" step="1" data-key="pid_ilim"><em></em></span></label>
+        <label class="field"><span>I limit negative (not saved)</span><span class="num"><input type="number" step="1" data-key="pid_ilimneg"><em></em></span></label>
+      </div>
+    </details>
+  </section>
+
+  <!-- ===== Fingerprint ===== -->
+  <section class="pane" id="pane-fingerprint" hidden>
+    <div class="card">
+      <h2>Reader</h2>
+      <p id="fpStatus">-</p>
+      <p>Slots 0 to 9 have master permissions. All other slots are regular users.</p>
+      <label class="text-field"><span>Slot</span>
+        <input type="number" id="fpSlot" min="0" max="300" step="1" value="0"></label>
+      <div class="btn-row">
+        <button class="btn primary" id="fpAdd">Add finger</button>
+        <button class="btn" id="fpDelete">Delete finger</button>
+        <button class="btn danger" id="fpClear">Clear all fingers</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== System ===== -->
+  <section class="pane" id="pane-system" hidden>
+    <div class="grid cols">
+      <div class="card">
+        <h2>Existing WiFi</h2>
+        <p>The VCU joins this network at start. Leave the name empty to always use its own access point.</p>
+        <label class="text-field"><span>Network name</span><input type="text" id="w-ssid" maxlength="32" autocomplete="off"></label>
+        <label class="text-field"><span>Password</span><input type="password" id="w-pass" maxlength="64" autocomplete="off"></label>
+      </div>
+      <div class="card">
+        <h2>Own access point</h2>
+        <p>Used when the network above is empty or not reachable.</p>
+        <label class="text-field"><span>Network name</span><input type="text" id="w-apssid" maxlength="32" autocomplete="off"></label>
+        <label class="text-field"><span>Password</span><input type="password" id="w-appass" maxlength="64" autocomplete="off"></label>
+        <label class="field"><span>Hidden network</span>
+          <span class="switch"><input type="checkbox" id="w-hidden"><i></i></span></label>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn primary" id="wifiSave">Save WiFi</button>
+      <button class="btn" id="reboot">Restart VCU</button>
+    </div>
+
+    <h2 class="section-title">Firmware update</h2>
+    <div class="card">
+      <p>Upload a new <code>firmware.bin</code> over WiFi.</p>
+      <a class="btn ota-link" href="/ota">Open updater</a>
+    </div>
+  </section>
+</div>
+
+<div class="savebar">
+  <span class="state" id="saveState">All changes saved</span>
+  <button class="btn primary" id="save">Save to flash</button>
+</div>
+
+<script src="common.js"></script>
+<script src="config.js"></script>
+</body>
+</html>

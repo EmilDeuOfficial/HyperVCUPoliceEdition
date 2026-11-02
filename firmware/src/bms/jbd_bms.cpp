@@ -1,8 +1,8 @@
 #include <Arduino.h>
 #include <NimBLEDevice.h>
-#include "jbd_bms_data.h"
-#include "jbd_bms.h"
-#include "pins.h"
+#include "bms/jbd_bms_data.h"
+#include "bms/jbd_bms.h"
+#include "config/pins.h"
 
 static BLEUUID serviceUUID_BMS("0000ff00-0000-1000-8000-00805f9b34fb");  //xiaoxiang/JBD bms original module
 static BLEUUID charUUID_rx_BMS("0000ff01-0000-1000-8000-00805f9b34fb");  //xiaoxiang/JBD bms original module
