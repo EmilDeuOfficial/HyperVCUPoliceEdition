@@ -190,6 +190,11 @@ public:
     };
     DriveMode* curDriveMode = nullptr;
 
+    // Settings that make a mode behave like the original T6E controller: speed limited modes
+    // where the throttle sets the speed and the scooter needs a kick to start. Copied from the
+    // built in defaults of the normal modes before any saved setting is loaded.
+    DriveMode stockModes[NUMDRIVEMODES];
+
     VehicleControls& controls;
     VescUart vesc;
     FingerprintReader* fingerprint = nullptr;

@@ -1,8 +1,8 @@
-# Hyper VCU
+# Hyper VCU Police Edition
 
 A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmware that drives a VESC motor controller and keeps the original display and controls.
 
-![Version](https://img.shields.io/badge/version-v0.1.10-brightgreen)
+![Version](https://img.shields.io/badge/version-v1.0.0-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-ESP32--S3-blue)
 ![Framework](https://img.shields.io/badge/framework-PlatformIO%20%2B%20Arduino-lightgrey)
 ![Scooter](https://img.shields.io/badge/scooter-Joyor%20T6E-orange)
@@ -22,7 +22,11 @@ A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmwa
 - **VESC Control** - Current, brake and speed control via UART, limits read directly from the VESC config
 - **Battery Level** - Reads charge level from the original JBD BMS via BLE
 - **Web Interface** - Settings app in plain HTML/CSS/JS over WiFi, connects to an existing AP or falls back to a standalone AP (password and hidden SSID supported)
-- **Phone Dashboard** - Speed, power, battery, range and temperatures in portrait and landscape
+- **Phone Dashboard** - Round speedometer plus 12 compact tiles (battery, range, power, consumption, voltage, temperatures and more) in portrait and landscape
+- **Stock Button** - One click sets a drive mode to the behavior of the original T6E controller
+- **6 Languages** - English, Deutsch, Español, Français, Русский, 中文
+- **Custom Theme** - Accent, limit, background, card and text colors, with presets
+- **Dashboard Layout** - Show or hide and reorder cards, speedometer size, columns, km/h or mph
 - **Firmware Updates** - USB and OTA
 
 ---
@@ -61,6 +65,10 @@ In standalone AP mode:
 
 Each drive mode has its own card with max current, max speed, current/speed control mode and a zero start switch. Changes apply immediately, **Save to flash** keeps them after a restart.
 
+**Stock** on a mode card sets that mode to the original controller behavior: speed limited, the throttle sets the speed and the scooter needs a kick to start. The values are the built in defaults of the normal modes (`stockModes` in `vcu.h`).
+
+Language and theme colors are under **System > Appearance**. They are stored in the browser of the device, not in the VCU, and also apply to the dashboard.
+
 ### Phone Dashboard
 
 Open `http://10.13.37.1/dash.html` (or the **Open dashboard** button in the settings) on the phone and mount it on the handlebar. The layout follows the phone orientation:
@@ -70,6 +78,8 @@ Open `http://10.13.37.1/dash.html` (or the **Open dashboard** button in the sett
 - Drive mode, master mode, zero start, lock, fault and indicator state
 
 The range is the BMS energy left divided by the average consumption of the last few kilometers.
+
+The indicators sit under the speed. Under **Dashboard** in the settings you can switch every card on or off, change their order, pick the number of columns and the size of the speedometer, and hide the indicators. **System > Appearance** switches between km/h and mph. These display settings are stored in the browser of the device.
 
 ### Try the Web Interface on a PC
 
@@ -229,11 +239,13 @@ UART between controller and display, 9600 baud, 20 byte frames every 50ms, XOR c
 firmware/
   platformio.ini            <- build environments (USB and OTA)
   scripts/
+    build_info.py           <- writes the git revision and build date before every build
     ota_upload.py           <- OTA upload script
   src/
     main.cpp                <- setup and task start
     config/
-      pins.h                <- pin mapping and version
+      pins.h                <- pin mapping
+      version.h             <- version number, edition and build info
     vcu/
       vcu.h, vcu.cpp       <- motor control, drive modes, lights, locking, range
     display/
@@ -251,7 +263,8 @@ firmware/
         dash.html           <- phone dashboard
         dash.js             <- phone dashboard logic
         style.css           <- shared styles
-        common.js           <- shared helpers and demo data
+        common.js           <- shared helpers, theme and demo data
+        i18n.js             <- translations (6 languages)
 hardware/
   README.md                 <- hardware notes
   v1.1/                     <- board v1.1 notes and schematic
@@ -279,19 +292,44 @@ pio run -e esp32s3_ota -t upload
 
 ---
 
+## Versioning
+
+Hyper VCU Police Edition has its own version numbers, independent of the upstream project ([Ultrawipf/hypervcu](https://github.com/Ultrawipf/hypervcu)). This edition started at **1.0.0** on top of upstream 0.1.10.
+
+Scheme `MAJOR.MINOR.PATCH`:
+
+| Part | Changes when |
+|---|---|
+| MAJOR | Incompatible change, for example a settings layout that has to be configured again |
+| MINOR | New feature |
+| PATCH | Bug fix |
+
+The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.0.0`, build `ab543e8`, `2026-11-02`). A revision ending in `-dirty` means the build contained uncommitted changes.
+
+To release:
+
+1. Change `VERSION_MAJOR`, `VERSION_MINOR` and `VERSION_PATCH` in `version.h`
+2. Add an entry to the changelog below
+3. Commit and tag it: `git tag v1.0.1`
+
+---
+
 ## Changelog
 
-### v0.1.10
-- Master modes without fingerprint reader are now entered with 3 fast mode button presses followed by the left indicator (replaces the walk mode trigger)
-- New web interface in HTML/CSS/JS (replaces ESPUI) with per mode zero start switch, grouped settings, live status and WiFi/fingerprint pages
-- New phone dashboard for portrait and landscape with speed, power, battery, range and temperatures
-- Range estimate from BMS energy and recent consumption
+### v1.0.0 - Police Edition
+First release with its own version numbering. Based on upstream 0.1.10.
+- Master modes without fingerprint reader are entered with 3 fast mode button presses followed by the left indicator (replaces the walk mode trigger)
+- New web interface in HTML/CSS/JS (replaces ESPUI) with a per mode zero start switch, grouped settings, live status, WiFi and fingerprint pages
+- Stock button per drive mode to restore the original controller behavior
+- New phone dashboard for portrait and landscape: round speedometer and 12 compact tiles
+- Range estimate from the BMS energy and the recent consumption
+- 6 languages, a customizable color theme, km/h or mph and a configurable dashboard layout (cards on/off, order, size)
+- Own version numbers with build info (git revision and date)
 - Restructured source tree into modules
-- Fixed VESC config sometimes not being read when started after the VCU
 
-### v0.1.9
-- Fixed initial unsaved drive mode flags
-- Fixed fingerprint glitches when no fingerprint reader is connected
+### Upstream history
+- 0.1.10: Fixed VESC config sometimes not being read when started after the VCU
+- 0.1.9: Fixed initial unsaved drive mode flags, fixed fingerprint glitches without a reader
 
 ---
 

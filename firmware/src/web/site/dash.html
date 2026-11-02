@@ -8,73 +8,102 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Hyper VCU Dashboard</title>
   <link rel="stylesheet" href="style.css">
+  <script src="common.js"></script>
+  <script src="i18n.js"></script>
 </head>
 <body class="dash">
-  <div class="offline" id="offline" hidden>No connection to the VCU</div>
+  <div class="offline" id="offline" hidden data-i18n="dOffline">No connection to the VCU</div>
 
   <header class="dash-top">
-    <span class="chip mode-chip" id="mode">Mode -</span>
-    <span class="chip info" id="chipMaster" hidden>Master</span>
-    <span class="chip ok" id="chipZero" hidden>Zero start</span>
-    <span class="chip warn" id="chipLock" hidden>Locked</span>
-    <span class="chip warn" id="chipErr" hidden>Fault</span>
+    <span class="chip mode-chip" id="mode">-</span>
+    <span class="chip info" id="chipMaster" hidden data-i18n="masterMode">Master mode</span>
+    <span class="chip ok" id="chipZero" hidden data-i18n="dZero">Zero start</span>
+    <span class="chip warn" id="chipLock" hidden data-i18n="dLocked">Locked</span>
+    <span class="chip warn" id="chipErr" hidden data-i18n="dFault">Fault</span>
     <span class="spacer"></span>
-    <div class="turn" aria-label="Indicators">
-      <svg id="indL" viewBox="0 0 24 24"><path d="M3 12 12 3v5.5h9v7h-9V21z"/></svg>
-      <svg id="indR" viewBox="0 0 24 24"><path d="M21 12 12 3v5.5H3v7h9V21z"/></svg>
-    </div>
-    <a class="tool" href="index.html">Settings</a>
-    <button class="tool" id="fs" type="button" aria-label="Toggle fullscreen" title="Fullscreen">
+    <a class="tool" href="index.html" data-i18n="settings">Settings</a>
+    <button class="tool" id="fs" type="button" aria-label="Fullscreen" data-i18n-aria="fullscreen" title="Fullscreen" data-i18n-title="fullscreen">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
     </button>
   </header>
 
   <main class="dash-main">
-    <section class="speed" aria-label="Speed">
-      <div class="readout">
-        <div class="value" id="kmh">0</div>
-        <div class="unit">km/h</div>
+    <section class="speed" aria-label="Speed" data-i18n-aria="dSpeed">
+      <div class="dial" id="dial">
+        <svg viewBox="0 0 200 200" id="ring" aria-hidden="true"></svg>
+        <div class="dial-center">
+          <div class="value" id="kmh">0</div>
+          <div class="unit" data-unit="speed">km/h</div>
+          <div class="turn" role="img" aria-label="Indicators" data-i18n-aria="dIndicators">
+            <svg id="indL" viewBox="0 0 24 24"><path d="M3 12 12 3v5.5h9v7h-9V21z"/></svg>
+            <svg id="indR" viewBox="0 0 24 24"><path d="M21 12 12 3v5.5H3v7h9V21z"/></svg>
+          </div>
+        </div>
+        <div class="dial-max" id="barMax">25 km/h</div>
       </div>
-      <div class="bar" id="bar" role="presentation"></div>
-      <div class="bar-scale"><span>0</span><span id="barMax">25 km/h</span></div>
     </section>
 
-    <section class="tiles" aria-label="Vehicle data">
+    <section class="tiles" aria-label="Vehicle data" data-i18n-aria="dData">
       <div class="tile" id="tBat">
-        <div class="label">Battery</div>
+        <div class="label" data-i18n="dBattery"></div>
         <div class="val"><span id="soc">-</span><small>%</small></div>
         <div class="meter"><b id="socBar"></b></div>
         <div class="sub" id="bvolt">-</div>
       </div>
       <div class="tile" id="tRange">
-        <div class="label">Range</div>
-        <div class="val"><span id="range">-</span><small>km</small></div>
+        <div class="label" data-i18n="dRange"></div>
+        <div class="val"><span id="range">-</span><small data-unit="dist">km</small></div>
         <div class="sub" id="remWh">-</div>
       </div>
       <div class="tile" id="tPower">
-        <div class="label">Power</div>
+        <div class="label" data-i18n="dPower"></div>
         <div class="val"><span id="watt">-</span><small>W</small></div>
         <div class="sub" id="ibat">-</div>
       </div>
       <div class="tile" id="tCons">
-        <div class="label">Consumption</div>
-        <div class="val"><span id="whkm">-</span><small>Wh/km</small></div>
+        <div class="label" data-i18n="dConsumption"></div>
+        <div class="val"><span id="whkm">-</span><small data-unit="cons">Wh/km</small></div>
         <div class="sub" id="duty">-</div>
       </div>
+      <div class="tile" id="tVolt">
+        <div class="label" data-i18n="dVoltage"></div>
+        <div class="val"><span id="volt">-</span><small>V</small></div>
+      </div>
+      <div class="tile" id="tPhase">
+        <div class="label" data-i18n="dPhase"></div>
+        <div class="val"><span id="imot">-</span><small>A</small></div>
+      </div>
       <div class="tile" id="tMot">
-        <div class="label">Motor</div>
+        <div class="label" data-i18n="dMotor"></div>
         <div class="val"><span id="tmot">-</span><small>°C</small></div>
         <div class="sub" id="tmotSub">-</div>
       </div>
       <div class="tile" id="tFet">
-        <div class="label">Controller</div>
+        <div class="label" data-i18n="dController"></div>
         <div class="val"><span id="tfet">-</span><small>°C</small></div>
         <div class="sub" id="tfetSub">-</div>
+      </div>
+      <div class="tile" id="tPack">
+        <div class="label" data-i18n="dPackTemp"></div>
+        <div class="val"><span id="btemp">-</span><small>°C</small></div>
+      </div>
+      <div class="tile" id="tThr">
+        <div class="label" data-i18n="dThrottle"></div>
+        <div class="val"><span id="thr">-</span><small>%</small></div>
+        <div class="meter"><b id="thrBar"></b></div>
+      </div>
+      <div class="tile" id="tCells">
+        <div class="label" data-i18n="dCells"></div>
+        <div class="val"><span id="cellSpread">-</span><small>mV</small></div>
+        <div class="sub" id="cellRange">-</div>
+      </div>
+      <div class="tile" id="tTop">
+        <div class="label" data-i18n="dTop"></div>
+        <div class="val"><span id="top">-</span><small data-unit="speed">km/h</small></div>
       </div>
     </section>
   </main>
 
-<script src="common.js"></script>
 <script src="dash.js"></script>
 </body>
 </html>

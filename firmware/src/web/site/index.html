@@ -6,78 +6,81 @@
   <meta name="theme-color" content="#0a0f1d">
   <title>Hyper VCU</title>
   <link rel="stylesheet" href="style.css">
+  <script src="common.js"></script>
+  <script src="i18n.js"></script>
 </head>
 <body>
 <div class="app">
   <header class="app-head">
     <h1 class="brand">Hyper VCU <small id="version"></small></h1>
-    <span class="chip" id="linkState">Connecting</span>
+    <span class="chip" id="linkState" data-i18n="linkConnecting">Connecting</span>
     <span class="spacer"></span>
-    <a class="btn" href="dash.html">Open dashboard</a>
+    <a class="btn" href="dash.html" data-i18n="openDashboard">Open dashboard</a>
   </header>
 
   <nav class="tabs" role="tablist">
-    <button class="tab" role="tab" data-tab="status" aria-selected="true">Status</button>
-    <button class="tab" role="tab" data-tab="modes" aria-selected="false">Drive modes</button>
-    <button class="tab" role="tab" data-tab="fingerprint" aria-selected="false">Fingerprint</button>
-    <button class="tab" role="tab" data-tab="system" aria-selected="false">System</button>
+    <button class="tab" role="tab" data-tab="status" aria-selected="true" data-i18n="tabStatus">Status</button>
+    <button class="tab" role="tab" data-tab="modes" aria-selected="false" data-i18n="tabModes">Drive modes</button>
+    <button class="tab" role="tab" data-tab="dashboard" aria-selected="false" data-i18n="tabDash">Dashboard</button>
+    <button class="tab" role="tab" data-tab="fingerprint" aria-selected="false" data-i18n="tabFingerprint">Fingerprint</button>
+    <button class="tab" role="tab" data-tab="system" aria-selected="false" data-i18n="tabSystem">System</button>
   </nav>
 
   <!-- ===== Status ===== -->
   <section class="pane" id="pane-status">
     <div class="grid cols">
       <div class="card">
-        <h2>Motor controller</h2>
+        <h2 data-i18n="cardMotor">Motor controller</h2>
         <dl class="kv">
-          <dt>Connection</dt><dd id="s-vesc">-</dd>
-          <dt>Speed</dt><dd id="s-kmh">-</dd>
-          <dt>Power</dt><dd id="s-watt">-</dd>
-          <dt>Battery voltage</dt><dd id="s-volt">-</dd>
-          <dt>Battery current</dt><dd id="s-ibat">-</dd>
-          <dt>Motor current</dt><dd id="s-imot">-</dd>
-          <dt>Duty cycle</dt><dd id="s-duty">-</dd>
-          <dt>Motor temperature</dt><dd id="s-tmot">-</dd>
-          <dt>Controller temperature</dt><dd id="s-tfet">-</dd>
-          <dt>Fault code</dt><dd id="s-fault">-</dd>
+          <dt data-i18n="connection">Connection</dt><dd id="s-vesc">-</dd>
+          <dt data-i18n="speed">Speed</dt><dd id="s-kmh">-</dd>
+          <dt data-i18n="power">Power</dt><dd id="s-watt">-</dd>
+          <dt data-i18n="batVoltage">Battery voltage</dt><dd id="s-volt">-</dd>
+          <dt data-i18n="batCurrent">Battery current</dt><dd id="s-ibat">-</dd>
+          <dt data-i18n="motorCurrent">Motor current</dt><dd id="s-imot">-</dd>
+          <dt data-i18n="duty">Duty cycle</dt><dd id="s-duty">-</dd>
+          <dt data-i18n="motorTemp">Motor temperature</dt><dd id="s-tmot">-</dd>
+          <dt data-i18n="ctrlTemp">Controller temperature</dt><dd id="s-tfet">-</dd>
+          <dt data-i18n="faultCode">Fault code</dt><dd id="s-fault">-</dd>
         </dl>
       </div>
 
       <div class="card">
-        <h2>Battery</h2>
+        <h2 data-i18n="cardBattery">Battery</h2>
         <dl class="kv">
-          <dt>BMS</dt><dd id="s-bms">-</dd>
-          <dt>Charge</dt><dd id="s-soc">-</dd>
-          <dt>Energy left</dt><dd id="s-wh">-</dd>
-          <dt>Consumption</dt><dd id="s-whkm">-</dd>
-          <dt>Estimated range</dt><dd id="s-range">-</dd>
-          <dt>Pack voltage</dt><dd id="s-bvolt">-</dd>
-          <dt>Pack current</dt><dd id="s-bamp">-</dd>
-          <dt>Pack temperature</dt><dd id="s-btemp">-</dd>
+          <dt data-i18n="bms">BMS</dt><dd id="s-bms">-</dd>
+          <dt data-i18n="charge">Charge</dt><dd id="s-soc">-</dd>
+          <dt data-i18n="energyLeft">Energy left</dt><dd id="s-wh">-</dd>
+          <dt data-i18n="consumption">Consumption</dt><dd id="s-whkm">-</dd>
+          <dt data-i18n="range">Estimated range</dt><dd id="s-range">-</dd>
+          <dt data-i18n="packVoltage">Pack voltage</dt><dd id="s-bvolt">-</dd>
+          <dt data-i18n="packCurrent">Pack current</dt><dd id="s-bamp">-</dd>
+          <dt data-i18n="packTemp">Pack temperature</dt><dd id="s-btemp">-</dd>
         </dl>
         <div class="cells" id="cells"></div>
       </div>
 
       <div class="card">
-        <h2>Vehicle</h2>
+        <h2 data-i18n="cardVehicle">Vehicle</h2>
         <dl class="kv">
-          <dt>Display link</dt><dd id="s-conn">-</dd>
-          <dt>Drive mode</dt><dd id="s-mode">-</dd>
-          <dt>Master mode</dt><dd id="s-master">-</dd>
-          <dt>Zero start override</dt><dd id="s-zero">-</dd>
-          <dt>Locked</dt><dd id="s-locked">-</dd>
-          <dt>Throttle</dt><dd id="s-thr">-</dd>
-          <dt>Brake</dt><dd id="s-brake">-</dd>
-          <dt>Uptime</dt><dd id="s-up">-</dd>
+          <dt data-i18n="displayLink">Display link</dt><dd id="s-conn">-</dd>
+          <dt data-i18n="driveMode">Drive mode</dt><dd id="s-mode">-</dd>
+          <dt data-i18n="masterMode">Master mode</dt><dd id="s-master">-</dd>
+          <dt data-i18n="zeroOverride">Zero start override</dt><dd id="s-zero">-</dd>
+          <dt data-i18n="locked">Locked</dt><dd id="s-locked">-</dd>
+          <dt data-i18n="throttle">Throttle</dt><dd id="s-thr">-</dd>
+          <dt data-i18n="brake">Brake</dt><dd id="s-brake">-</dd>
+          <dt data-i18n="uptime">Uptime</dt><dd id="s-up">-</dd>
         </dl>
       </div>
 
       <div class="card">
-        <h2>Speed controller</h2>
+        <h2 data-i18n="cardSpeedCtl">Speed controller</h2>
         <dl class="kv">
-          <dt>Current target</dt><dd id="s-target">-</dd>
-          <dt>P error</dt><dd id="s-perr">-</dd>
-          <dt>I error</dt><dd id="s-ierr">-</dd>
-          <dt>D error</dt><dd id="s-derr">-</dd>
+          <dt data-i18n="currentTarget">Current target</dt><dd id="s-target">-</dd>
+          <dt data-i18n="pErr">P error</dt><dd id="s-perr">-</dd>
+          <dt data-i18n="iErr">I error</dt><dd id="s-ierr">-</dd>
+          <dt data-i18n="dErr">D error</dt><dd id="s-derr">-</dd>
         </dl>
       </div>
     </div>
@@ -85,52 +88,79 @@
 
   <!-- ===== Drive modes ===== -->
   <section class="pane" id="pane-modes" hidden>
-    <p class="hint">Changes apply immediately. Use <b>Save to flash</b> to keep them after a restart. Stay inside the limits of the VESC and the hardware.</p>
+    <p class="hint" data-i18n="modesHint">Changes apply immediately. Use Save to flash to keep them after a restart. Stay inside the limits of the VESC and the hardware.</p>
 
-    <div class="seg" role="group" aria-label="Mode set">
-      <button type="button" id="set-normal" aria-pressed="true">Normal modes</button>
-      <button type="button" id="set-master" class="master" aria-pressed="false">Master modes</button>
+    <div class="seg" role="group">
+      <button type="button" id="set-normal" aria-pressed="true" data-i18n="setNormal">Normal modes</button>
+      <button type="button" id="set-master" class="master" aria-pressed="false" data-i18n="setMaster">Master modes</button>
     </div>
 
     <div class="grid cols" id="modeCards"></div>
 
-    <h2 class="section-title">Regen braking</h2>
+    <h2 class="section-title" data-i18n="regenTitle">Regen braking</h2>
     <div class="card">
-      <label class="field"><span>Brake regen current</span>
+      <label class="field"><span data-i18n="brakeRegen">Brake regen current</span>
         <span class="num"><input type="number" min="0" max="150" step="1" data-key="brk_reg"><em>A</em></span>
-        <small>Current applied while the brake lever is pulled.</small></label>
-      <label class="field"><span>Off-throttle regen current</span>
+        <small data-i18n="brakeRegenHint">Current applied while the brake lever is pulled.</small></label>
+      <label class="field"><span data-i18n="offRegen">Off-throttle regen current</span>
         <span class="num"><input type="number" min="0" max="150" step="1" data-key="brk_off"><em>A</em></span>
-        <small>Current applied when the throttle is released. 0 disables coasting regen.</small></label>
-      <label class="field"><span>Brake ramp</span>
+        <small data-i18n="offRegenHint">Current applied when the throttle is released. 0 disables coasting regen.</small></label>
+      <label class="field"><span data-i18n="brakeRamp">Brake ramp</span>
         <span class="num"><input type="number" min="0" max="250" step="1" data-key="brk_ramp"><em>A/s</em></span>
-        <small>How fast the brake current builds up. 0 applies it at once.</small></label>
+        <small data-i18n="brakeRampHint">How fast the brake current builds up. 0 applies it at once.</small></label>
     </div>
 
     <details class="adv">
-      <summary>Speed controller tuning</summary>
+      <summary data-i18n="tuning">Speed controller tuning</summary>
       <div class="card">
         <label class="field"><span>P</span><span class="num"><input type="number" min="0" max="2000" step="1" data-key="pid_p"><em></em></span></label>
         <label class="field"><span>I</span><span class="num"><input type="number" min="0" max="2000" step="0.1" data-key="pid_i"><em></em></span></label>
         <label class="field"><span>D</span><span class="num"><input type="number" min="0" max="2000" step="1" data-key="pid_d"><em></em></span></label>
-        <label class="field"><span>I limit (not saved)</span><span class="num"><input type="number" step="1" data-key="pid_ilim"><em></em></span></label>
-        <label class="field"><span>I limit negative (not saved)</span><span class="num"><input type="number" step="1" data-key="pid_ilimneg"><em></em></span></label>
+        <label class="field"><span data-i18n="iLimit">I limit (not saved)</span><span class="num"><input type="number" step="1" data-key="pid_ilim"><em></em></span></label>
+        <label class="field"><span data-i18n="iLimitNeg">I limit negative (not saved)</span><span class="num"><input type="number" step="1" data-key="pid_ilimneg"><em></em></span></label>
       </div>
     </details>
+  </section>
+
+  <!-- ===== Dashboard layout ===== -->
+  <section class="pane" id="pane-dashboard" hidden>
+    <div class="grid cols">
+      <div class="card">
+        <h2 data-i18n="dashLayout">Layout</h2>
+        <p data-i18n="dashDial">Speedometer size</p>
+        <div class="seg" id="dialSize" role="group">
+          <button type="button" data-size="s" aria-pressed="false" data-i18n="sizeS">Small</button>
+          <button type="button" data-size="m" aria-pressed="true" data-i18n="sizeM">Medium</button>
+          <button type="button" data-size="l" aria-pressed="false" data-i18n="sizeL">Large</button>
+        </div>
+        <label class="text-field"><span data-i18n="dashCols">Columns</span><select id="dashCols"></select></label>
+        <label class="field"><span data-i18n="dashTurn">Show indicators</span>
+          <span class="switch"><input type="checkbox" id="dashTurn"><i></i></span></label>
+        <div class="btn-row">
+          <a class="btn" href="dash.html" data-i18n="openDashboard">Open dashboard</a>
+          <button class="btn" type="button" id="dashReset" data-i18n="dashReset">Reset layout</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 data-i18n="dashCards">Cards</h2>
+        <p data-i18n="dashCardsHint">Switch cards on or off and change their order. The layout applies to this device.</p>
+        <ul class="card-list" id="cardList"></ul>
+      </div>
+    </div>
   </section>
 
   <!-- ===== Fingerprint ===== -->
   <section class="pane" id="pane-fingerprint" hidden>
     <div class="card">
-      <h2>Reader</h2>
+      <h2 data-i18n="fpReader">Reader</h2>
       <p id="fpStatus">-</p>
-      <p>Slots 0 to 9 have master permissions. All other slots are regular users.</p>
-      <label class="text-field"><span>Slot</span>
+      <p data-i18n="fpInfo">Slots 0 to 9 have master permissions. All other slots are regular users.</p>
+      <label class="text-field"><span data-i18n="fpSlot">Slot</span>
         <input type="number" id="fpSlot" min="0" max="300" step="1" value="0"></label>
       <div class="btn-row">
-        <button class="btn primary" id="fpAdd">Add finger</button>
-        <button class="btn" id="fpDelete">Delete finger</button>
-        <button class="btn danger" id="fpClear">Clear all fingers</button>
+        <button class="btn primary" id="fpAdd" data-i18n="fpAdd">Add finger</button>
+        <button class="btn" id="fpDelete" data-i18n="fpDelete">Delete finger</button>
+        <button class="btn danger" id="fpClear" data-i18n="fpClear">Clear all fingers</button>
       </div>
     </div>
   </section>
@@ -139,39 +169,66 @@
   <section class="pane" id="pane-system" hidden>
     <div class="grid cols">
       <div class="card">
-        <h2>Existing WiFi</h2>
-        <p>The VCU joins this network at start. Leave the name empty to always use its own access point.</p>
-        <label class="text-field"><span>Network name</span><input type="text" id="w-ssid" maxlength="32" autocomplete="off"></label>
-        <label class="text-field"><span>Password</span><input type="password" id="w-pass" maxlength="64" autocomplete="off"></label>
+        <h2 data-i18n="wifiExisting">Existing WiFi</h2>
+        <p data-i18n="wifiExistingText">The VCU joins this network at start. Leave the name empty to always use its own access point.</p>
+        <label class="text-field"><span data-i18n="networkName">Network name</span><input type="text" id="w-ssid" maxlength="32" autocomplete="off"></label>
+        <label class="text-field"><span data-i18n="password">Password</span><input type="password" id="w-pass" maxlength="64" autocomplete="off"></label>
       </div>
       <div class="card">
-        <h2>Own access point</h2>
-        <p>Used when the network above is empty or not reachable.</p>
-        <label class="text-field"><span>Network name</span><input type="text" id="w-apssid" maxlength="32" autocomplete="off"></label>
-        <label class="text-field"><span>Password</span><input type="password" id="w-appass" maxlength="64" autocomplete="off"></label>
-        <label class="field"><span>Hidden network</span>
+        <h2 data-i18n="wifiAp">Own access point</h2>
+        <p data-i18n="wifiApText">Used when the network above is empty or not reachable.</p>
+        <label class="text-field"><span data-i18n="networkName">Network name</span><input type="text" id="w-apssid" maxlength="32" autocomplete="off"></label>
+        <label class="text-field"><span data-i18n="password">Password</span><input type="password" id="w-appass" maxlength="64" autocomplete="off"></label>
+        <label class="field"><span data-i18n="hidden">Hidden network</span>
           <span class="switch"><input type="checkbox" id="w-hidden"><i></i></span></label>
       </div>
     </div>
     <div class="btn-row">
-      <button class="btn primary" id="wifiSave">Save WiFi</button>
-      <button class="btn" id="reboot">Restart VCU</button>
+      <button class="btn primary" id="wifiSave" data-i18n="wifiSave">Save WiFi</button>
+      <button class="btn" id="reboot" data-i18n="reboot">Restart VCU</button>
     </div>
 
-    <h2 class="section-title">Firmware update</h2>
-    <div class="card">
-      <p>Upload a new <code>firmware.bin</code> over WiFi.</p>
-      <a class="btn ota-link" href="/ota">Open updater</a>
+    <h2 class="section-title" data-i18n="appearance">Appearance</h2>
+    <div class="grid cols">
+      <div class="card">
+        <label class="text-field"><span data-i18n="language">Language</span>
+          <select id="lang"></select></label>
+        <label class="text-field"><span data-i18n="units">Speed unit</span>
+          <select id="units"><option value="kmh">km/h</option><option value="mph">mph</option></select></label>
+      </div>
+      <div class="card">
+        <h3 data-i18n="themeTitle">Theme</h3>
+        <div class="presets" id="presets"></div>
+        <div class="colors" id="colors"></div>
+        <p data-i18n="themeHint">The colors are stored in this browser only and apply to the dashboard too.</p>
+        <div class="btn-row"><button class="btn small" id="themeReset" data-i18n="resetTheme">Reset colors</button></div>
+      </div>
+    </div>
+
+    <h2 class="section-title" data-i18n="firmware">Firmware</h2>
+    <div class="grid cols">
+      <div class="card">
+        <dl class="kv">
+          <dt data-i18n="fwVersion">Version</dt><dd id="fw-version">-</dd>
+          <dt data-i18n="fwEdition">Edition</dt><dd id="fw-edition">-</dd>
+          <dt data-i18n="fwBuild">Build</dt><dd id="fw-build">-</dd>
+          <dt data-i18n="fwBasedOn">Based on upstream</dt><dd id="fw-upstream">-</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <h3 data-i18n="fwUpdate">Firmware update</h3>
+        <p data-i18n="fwUpdateText">Upload a new firmware.bin over WiFi.</p>
+        <a class="btn" href="/ota" data-i18n="fwOpenUpdater">Open updater</a>
+      </div>
     </div>
   </section>
 </div>
 
 <div class="savebar">
-  <span class="state" id="saveState">All changes saved</span>
-  <button class="btn primary" id="save">Save to flash</button>
+  <span class="state" id="saveState" data-i18n="savedState">All changes saved</span>
+  <button class="btn primary" id="save" data-i18n="saveAll">Save to flash</button>
 </div>
 
-<script src="common.js"></script>
 <script src="config.js"></script>
 </body>
 </html>

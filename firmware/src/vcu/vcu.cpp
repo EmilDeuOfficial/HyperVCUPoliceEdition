@@ -25,6 +25,9 @@ VCU::VCU(VehicleControls& controls,FingerprintReader* fingerprint)
 : controls(controls),fingerprint(fingerprint),vesc(25)
 {
     instance = this;
+    for(uint8_t i = 0;i<NUMDRIVEMODES;i++){
+        stockModes[i] = driveModes[0][i];
+    }
     if(fingerprint){
         fingerprint->registerCallback([](int finger){instance->fpCb(finger);});
     }

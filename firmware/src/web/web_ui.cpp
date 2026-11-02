@@ -1,6 +1,7 @@
 #include "web/web_ui.h"
 #include <ArduinoNvs.h>
 #include <AsyncOTA.h>
+#include "config/version.h"
 
 // Files from src/web/site, embedded by platformio.ini (board_build.embed_txtfiles).
 // The symbol name is the path with every non alphanumeric character replaced by an underscore.
@@ -9,6 +10,7 @@ EMBEDDED(indexHtml, "index_html");
 EMBEDDED(dashHtml, "dash_html");
 EMBEDDED(styleCss, "style_css");
 EMBEDDED(commonJs, "common_js");
+EMBEDDED(i18nJs, "i18n_js");
 EMBEDDED(configJs, "config_js");
 EMBEDDED(dashJs, "dash_js");
 
@@ -63,30 +65,40 @@ static void sendPage(AsyncWebServerRequest* request, const char* type, const cha
     request->send(response);
 }
 
+// Status as a code. The web pages translate it ("last:3" means last finger id 3).
 static String fingerStatus(FingerprintReader* fp){
     FingerprintReader::EnrollStep step = fp->getEnrollState();
     if(step != FingerprintReader::EnrollStep::none){
         switch(step){
-            case FingerprintReader::EnrollStep::started: return "Starting enrollment...";
-            case FingerprintReader::EnrollStep::waitfirst: return "Place finger";
-            case FingerprintReader::EnrollStep::waitremove: return "Remove finger";
-            case FingerprintReader::EnrollStep::waitsecond: return "Place finger again";
-            case FingerprintReader::EnrollStep::processing: return "Processing";
-            case FingerprintReader::EnrollStep::success: return "Finger added successfully";
-            case FingerprintReader::EnrollStep::error: return "Error during enroll process. Try again";
+            case FingerprintReader::EnrollStep::started: return "enroll_start";
+            case FingerprintReader::EnrollStep::waitfirst: return "enroll_first";
+            case FingerprintReader::EnrollStep::waitremove: return "enroll_remove";
+            case FingerprintReader::EnrollStep::waitsecond: return "enroll_second";
+            case FingerprintReader::EnrollStep::processing: return "enroll_processing";
+            case FingerprintReader::EnrollStep::success: return "enroll_success";
+            case FingerprintReader::EnrollStep::error: return "enroll_error";
             default: break;
         }
     }
     int32_t last = fp->getLastFingerState();
     if(last >= 0){
-        return "Last finger: " + String(last);
+        return "last:" + String(last);
     }
     int32_t err = -last;
-    if(err == FINGERPRINT_NOFINGER) return "No finger";
-    if(err == FINGERPRINT_PACKETRECIEVEERR) return "Comm error";
-    if(err == FINGERPRINT_NOTFOUND) return "Unknown finger";
-    if(err == FINGERPRINT_IMAGEFAIL || err == FINGERPRINT_INVALIDIMAGE || err == FINGERPRINT_FEATUREFAIL || err == FINGERPRINT_IMAGEMESS) return "Imaging error";
-    return "Unknown error: " + String(err);
+    if(err == FINGERPRINT_NOFINGER) return "nofinger";
+    if(err == FINGERPRINT_PACKETRECIEVEERR) return "comm";
+    if(err == FINGERPRINT_NOTFOUND) return "unknown";
+    if(err == FINGERPRINT_IMAGEFAIL || err == FINGERPRINT_INVALIDIMAGE || err == FINGERPRINT_FEATUREFAIL || err == FINGERPRINT_IMAGEMESS) return "imaging";
+    return "error:" + String(err);
+}
+
+// ---------- API: firmware version ----------
+
+static void handleInfo(AsyncWebServerRequest* request){
+    char buf[200];
+    snprintf(buf, sizeof(buf), "{\"version\":\"%s\",\"edition\":\"%s\",\"build\":\"%s\",\"date\":\"%s\",\"upstream\":\"%s\"}",
+        VERSIONSTR, VERSION_EDITION, BUILD_GIT, BUILD_DATE, VERSION_UPSTREAM);
+    request->send(200, "application/json", buf);
 }
 
 // ---------- API: live state ----------
@@ -112,10 +124,10 @@ static void handleState(AsyncWebServerRequest* request){
     json.reserve(1400);
     char buf[512];
     snprintf(buf, sizeof(buf),
-        "{\"v\":\"%s\",\"up\":%lu,\"vesc\":%d,\"bms\":%d,\"locked\":%d,\"master\":%d,\"zero\":%d,\"conn\":%d,"
+        "{\"up\":%lu,\"vesc\":%d,\"bms\":%d,\"locked\":%d,\"master\":%d,\"zero\":%d,\"conn\":%d,"
         "\"mode\":%u,\"walk\":%u,\"brake\":%u,\"ind\":%u,\"light\":%u,\"thr\":%.2f,"
         "\"kmh\":%.1f,\"maxKmh\":%.0f,\"duty\":%.3f,",
-        VERSIONSTR, (unsigned long)(millis() / 1000), v->vescOk, bmsOk, v->locked, v->masterMode, v->zerostart, ctl.connected,
+        (unsigned long)(millis() / 1000), v->vescOk, bmsOk, v->locked, v->masterMode, v->zerostart, ctl.connected,
         ctl.mode, ctl.specialmode, ctl.brake, ctl.indicators, ctl.light, fin(ctl.throttle),
         fin(v->getSpeedKmh()), maxKmh, fin(v->vesc.data.dutyCycleNow));
     json += buf;
@@ -168,8 +180,14 @@ static void handleConfigGet(AsyncWebServerRequest* request){
     json += buf;
     snprintf(buf, sizeof(buf), "\"ilim\":%.0f,\"ilimneg\":%.0f},", v->speedIlim, v->speedIlimneg);
     json += buf;
-    snprintf(buf, sizeof(buf), "\"brake\":{\"reg\":%.1f,\"off\":%.1f,\"ramp\":%.1f}}", v->brakeCurrent, v->offThrottleBrake, v->brakeRamp);
+    snprintf(buf, sizeof(buf), "\"brake\":{\"reg\":%.1f,\"off\":%.1f,\"ramp\":%.1f},\"stock\":[", v->brakeCurrent, v->offThrottleBrake, v->brakeRamp);
     json += buf;
+    for(uint8_t i = 0; i < VCU::NUMDRIVEMODES; i++){
+        const VCU::DriveMode& d = v->stockModes[i];
+        snprintf(buf, sizeof(buf), "%s{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d}", i ? "," : "", d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart);
+        json += buf;
+    }
+    json += "]}";
     request->send(200, "application/json", json);
 }
 
@@ -323,11 +341,13 @@ void WebUI::setupPages(){
     server.on("/dash.html", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "text/html", dashHtml); });
     server.on("/style.css", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "text/css", styleCss); });
     server.on("/common.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", commonJs); });
+    server.on("/i18n.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", i18nJs); });
     server.on("/config.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", configJs); });
     server.on("/dash.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", dashJs); });
 }
 
 void WebUI::setupApi(){
+    server.on("/api/info", HTTP_GET, handleInfo);
     server.on("/api/state", HTTP_GET, handleState);
     server.on("/api/config", HTTP_GET, handleConfigGet);
     server.on("/api/config", HTTP_POST, handleConfigPost);

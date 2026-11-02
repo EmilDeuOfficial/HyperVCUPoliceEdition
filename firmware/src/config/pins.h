@@ -1,8 +1,6 @@
 #ifndef pins_H_
 #define pins_H_
 
-#define VERSIONSTR "0.1.10"
-
 #define DBG_SERIAL Serial
 
 #define FP_TOUCH 6

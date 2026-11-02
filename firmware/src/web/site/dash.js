@@ -1,35 +1,90 @@
 'use strict';
-/* Phone dashboard: polls /api/state and updates the speed bar and the data tiles. */
+/* Phone dashboard: polls /api/state, fills the round speedometer and the data tiles. */
 
-const SEGMENTS = 28;
+const SWEEP = 270;       // Degrees covered by the ring. The gap sits at the bottom.
+const START_ANGLE = 135; // Bottom left, measured clockwise from the positive x axis
 const POLL_MS = 400;
 const FALLBACK_MAX_KMH = 25;
+const NS = 'http://www.w3.org/2000/svg';
 
-const barEl = $('#bar');
-const segs = Array.from({ length: SEGMENTS }, (_, i) => {
-  const s = document.createElement('i');
-  /* Blue at low speed, through violet, to red at the limit: a light bar. */
-  s.style.setProperty('--c', `hsl(${222 + 130 * (i / (SEGMENTS - 1))} 100% 62%)`);
-  barEl.appendChild(s);
-  return s;
-});
+/* One continuous arc as the track and one on top of it as the value. */
+function arcPath() {
+  const r = 88;
+  const a0 = START_ANGLE * Math.PI / 180;
+  const a1 = (START_ANGLE + SWEEP) * Math.PI / 180;
+  return `M ${100 + r * Math.cos(a0)} ${100 + r * Math.sin(a0)} A ${r} ${r} 0 1 1 ${100 + r * Math.cos(a1)} ${100 + r * Math.sin(a1)}`;
+}
+
+const ring = $('#ring');
+const track = document.createElementNS(NS, 'path');
+track.setAttribute('d', arcPath());
+track.setAttribute('pathLength', '100');
+track.setAttribute('class', 'arc-track');
+const fill = document.createElementNS(NS, 'path');
+fill.setAttribute('d', arcPath());
+fill.setAttribute('pathLength', '100');
+fill.setAttribute('class', 'arc-fill');
+ring.append(track, fill);
+
+/* Applies the layout chosen in the settings: card order and visibility, columns, speedometer size, indicators. */
+const DIAL_P = { s: '.8fr', m: '1.15fr', l: '1.8fr' };
+const DIAL_L = { s: '.7fr', m: '1fr', l: '1.5fr' };
+
+function applyLayout() {
+  const d = loadDash();
+  let visible = 0;
+  d.order.forEach((id, i) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const hide = d.hidden.includes(id);
+    el.hidden = hide;
+    el.style.order = i;
+    if (!hide) visible++;
+  });
+  const colsP = d.cols || (visible <= 4 ? 2 : 3);
+  const colsL = d.cols || (visible <= 6 ? 3 : 4);
+  const tiles = $('.tiles');
+  tiles.style.setProperty('--cols-p', colsP);
+  tiles.style.setProperty('--rows-p', Math.max(1, Math.ceil(visible / colsP)));
+  tiles.style.setProperty('--cols-l', colsL);
+  tiles.style.setProperty('--rows-l', Math.max(1, Math.ceil(visible / colsL)));
+  const main = $('.dash-main');
+  main.classList.toggle('no-tiles', visible === 0);
+  main.style.setProperty('--dial-p', DIAL_P[d.dial]);
+  main.style.setProperty('--dial-l', DIAL_L[d.dial]);
+  $('.turn').hidden = !d.turn;
+}
+
+window.addEventListener('storage', e => { if (e.key === 'dash') applyLayout(); });
 
 let failures = 0;
+let lastState = null;
+let topKmh = 0;
 
 function level(tile, value, warnAt, critAt) {
   tile.classList.toggle('crit', value >= critAt);
   tile.classList.toggle('warn', value >= warnAt && value < critAt);
 }
 
+function setText(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text;
+}
+
 function render(s) {
+  lastState = s;
   const maxKmh = s.maxKmh > 0 ? s.maxKmh : FALLBACK_MAX_KMH;
-  $('#kmh').textContent = String(Math.round(s.kmh));
-  const lit = Math.min(SEGMENTS, Math.round((s.kmh / maxKmh) * SEGMENTS));
-  segs.forEach((seg, i) => seg.classList.toggle('on', i < lit));
-  $('#barMax').textContent = Math.round(maxKmh) + ' km/h';
+  setText('kmh', String(Math.round(toSpeed(s.kmh))));
+  const pct = Math.max(0, Math.min(100, (s.kmh / maxKmh) * 100));
+  fill.style.strokeDasharray = `${pct} 200`;
+  fill.style.opacity = pct < 0.4 ? 0 : 1;
+  /* The arc shifts from the accent color to the limit color as the speed approaches the limit */
+  fill.style.color = `color-mix(in srgb, var(--accent) ${100 - Math.round(pct)}%, var(--limit) ${Math.round(pct)}%)`;
+  setText('barMax', Math.round(toSpeed(maxKmh)) + ' ' + speedUnit());
+  topKmh = Math.max(topKmh, s.kmh);
 
   const mode = $('#mode');
-  mode.textContent = s.mode ? (s.master ? 'Master ' : 'Mode ') + s.mode : 'Off';
+  mode.textContent = s.mode ? t(s.master ? 'dMaster' : 'dMode', { n: s.mode }) : t('dOff');
   mode.classList.toggle('master', !!s.master);
   $('#chipMaster').hidden = !s.master;
   $('#chipZero').hidden = !s.zero;
@@ -40,28 +95,51 @@ function render(s) {
 
   /* Battery */
   const bat = $('#tBat');
-  $('#soc').textContent = s.bms ? fmt(s.soc, 0) : '-';
+  setText('soc', s.bms ? fmt(s.soc, 0) : '-');
   $('#socBar').style.width = (s.bms ? Math.max(0, Math.min(100, s.soc)) : 0) + '%';
   bat.classList.toggle('crit', s.bms && s.soc < 15);
   bat.classList.toggle('low', s.bms && s.soc >= 15 && s.soc < 30);
-  $('#bvolt').textContent = fmt(s.volt, 1) + ' V';
+  setText('bvolt', fmt(s.volt, 1) + ' V');
 
-  $('#range').textContent = s.bms ? fmt(s.range, s.range < 10 ? 1 : 0) : '-';
-  $('#remWh').textContent = s.bms ? fmt(s.remWh, 0) + ' Wh left' : 'No battery data';
+  const range = toDist(s.range);
+  setText('range', s.bms ? fmt(range, range < 10 ? 1 : 0) : '-');
+  setText('remWh', s.bms ? t('dWhLeft', { n: fmt(s.remWh, 0) }) : t('dNoBattery'));
 
-  $('#watt').textContent = fmt(s.watt, 0);
-  $('#ibat').textContent = fmt(s.ibat, 1) + ' A battery';
+  setText('watt', fmt(s.watt, 0));
+  setText('ibat', t('dBatA', { n: fmt(s.ibat, 1) }));
 
-  $('#whkm').textContent = fmt(s.whkm, 1);
-  $('#duty').textContent = 'Duty ' + fmt(s.duty * 100, 0) + ' %';
+  setText('whkm', fmt(toCons(s.whkm), 1));
+  setText('duty', t('dDuty', { n: fmt(s.duty * 100, 0) }));
 
-  $('#tmot').textContent = fmt(s.tmot, 0);
-  $('#tmotSub').textContent = 'Limit ' + fmt(s.tmotWarn, 0) + ' °C';
+  setText('volt', fmt(s.volt, 1));
+  setText('imot', fmt(s.imot, 0));
+
+  setText('tmot', fmt(s.tmot, 0));
+  setText('tmotSub', t('dLimit', { n: fmt(s.tmotWarn, 0) }));
   level($('#tMot'), s.tmot, s.tmotWarn * 0.85, s.tmotWarn);
 
-  $('#tfet').textContent = fmt(s.tfet, 0);
-  $('#tfetSub').textContent = 'Limit ' + fmt(s.tfetWarn, 0) + ' °C';
+  setText('tfet', fmt(s.tfet, 0));
+  setText('tfetSub', t('dLimit', { n: fmt(s.tfetWarn, 0) }));
   level($('#tFet'), s.tfet, s.tfetWarn * 0.85, s.tfetWarn);
+
+  setText('btemp', s.bms ? fmt(s.bmsTemp, 0) : '-');
+
+  const thr = Math.max(0, Math.min(100, s.thr * 100));
+  setText('thr', fmt(thr, 0));
+  $('#thrBar').style.width = thr + '%';
+
+  const cells = s.cells || [];
+  if (s.bms && cells.length > 1) {
+    const lo = Math.min(...cells), hi = Math.max(...cells);
+    setText('cellSpread', fmt((hi - lo) * 1000, 0));
+    setText('cellRange', t('dCellRange', { a: lo.toFixed(2), b: hi.toFixed(2) }));
+    level($('#tCells'), (hi - lo) * 1000, 40, 100);
+  } else {
+    setText('cellSpread', '-');
+    setText('cellRange', '-');
+  }
+
+  setText('top', fmt(toSpeed(topKmh), 0));
 }
 
 function setOnline(ok) {
@@ -81,12 +159,14 @@ async function tick() {
   setTimeout(tick, POLL_MS);
 }
 
+document.addEventListener('langchange', () => { if (lastState) render(lastState); });
+document.addEventListener('unitchange', () => { if (lastState) render(lastState); });
+
 /* Keep the screen on while the dashboard is open. */
-let wakeLock = null;
 async function keepAwake() {
   try {
     if ('wakeLock' in navigator && document.visibilityState === 'visible') {
-      wakeLock = await navigator.wakeLock.request('screen');
+      await navigator.wakeLock.request('screen');
     }
   } catch (err) { /* not supported or denied */ }
 }
@@ -103,5 +183,6 @@ if (!document.documentElement.requestFullscreen) {
   });
 }
 
+applyLayout();
 keepAwake();
 tick();
