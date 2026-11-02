@@ -2,7 +2,7 @@
 
 A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmware that drives a VESC motor controller and keeps the original display and controls.
 
-![Version](https://img.shields.io/badge/version-v1.0.0-brightgreen)
+![Version](https://img.shields.io/badge/version-v1.1-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-ESP32--S3-blue)
 ![Framework](https://img.shields.io/badge/framework-PlatformIO%20%2B%20Arduino-lightgrey)
 ![Scooter](https://img.shields.io/badge/scooter-Joyor%20T6E-orange)
@@ -24,6 +24,7 @@ A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmwa
 - **Web Interface** - Settings app in plain HTML/CSS/JS over WiFi, connects to an existing AP or falls back to a standalone AP (password and hidden SSID supported)
 - **Phone Dashboard** - Round speedometer plus 12 compact tiles (battery, range, power, consumption, voltage, temperatures and more) in portrait and landscape
 - **Stock Button** - One click sets a drive mode to the behavior of the original T6E controller
+- **Own Profiles** - Rename modes, add up to 6 own profiles and start them with freely built shortcuts (mode button, indicators, light, brake, walk, full throttle in any order)
 - **6 Languages** - English, Deutsch, Español, Français, Русский, 中文
 - **Custom Theme** - Accent, limit, background, card and text colors, with presets
 - **Dashboard Layout** - Show or hide and reorder cards, speedometer size, columns, km/h or mph
@@ -66,6 +67,26 @@ In standalone AP mode:
 Each drive mode has its own card with max current, max speed, current/speed control mode and a zero start switch. Changes apply immediately, **Save to flash** keeps them after a restart.
 
 **Stock** on a mode card sets that mode to the original controller behavior: speed limited, the throttle sets the speed and the scooter needs a kick to start. The values are the built in defaults of the normal modes (`stockModes` in `vcu.h`).
+
+**Names and own profiles:** Every mode can be renamed. The name also shows on the dashboard. Under **My profiles** you can add up to 6 own profiles with their own settings and a shortcut on the scooter.
+
+**Shortcuts:** A shortcut is a list of steps. Every step is an input that is repeated 1 to 9 times, and you decide the order, the number of steps and whether an input is used at all. Available inputs:
+
+| Input | Detected when |
+|---|---|
+| Mode button | The mode changes (any mode) |
+| Switch to mode 1, 2 or 3 | The mode changes to that mode |
+| Left or right indicator | The indicator is switched on |
+| Headlight on or off | The light is switched on or off |
+| Brake lever | The brake lever is pulled |
+| Walk button | The walk button is pressed |
+| Full throttle | The throttle goes to the end |
+
+Example: mode button 4 times, then brake lever once. Every input must follow the previous one within the pause that is set under the shortcuts (default 1.5 s). A shortcut needs at least 3 inputs in total (at most 12) so it does not trigger by accident, and two shortcuts cannot be equal or the start or end of each other. A profile runs until the mode button is pressed again. The same shortcut once more also goes back to the normal mode.
+
+The shortcut that toggles the master modes is also editable (default: mode button 3 times, then left indicator) and can be turned off by removing all steps. It only works without a fingerprint reader. With a fingerprint reader the shortcuts of own profiles only work in master mode, so they cannot be used to get around the lock or the child modes.
+
+The T6E display sends no signal for the horn, so the horn cannot be a step.
 
 Language and theme colors are under **System > Appearance**. They are stored in the browser of the device, not in the VCU, and also apply to the dashboard.
 
@@ -294,29 +315,36 @@ pio run -e esp32s3_ota -t upload
 
 ## Versioning
 
-Hyper VCU Police Edition has its own version numbers, independent of the upstream project ([Ultrawipf/hypervcu](https://github.com/Ultrawipf/hypervcu)). This edition started at **1.0.0** on top of upstream 0.1.10.
+Hyper VCU Police Edition has its own version numbers, independent of the upstream project ([Ultrawipf/hypervcu](https://github.com/Ultrawipf/hypervcu)). This edition started at **1.0** on top of upstream 0.1.10.
 
-Scheme `MAJOR.MINOR.PATCH`:
+Scheme `MAJOR.MINOR`:
 
 | Part | Changes when |
 |---|---|
 | MAJOR | Incompatible change, for example a settings layout that has to be configured again |
-| MINOR | New feature |
-| PATCH | Bug fix |
+| MINOR | Every other release: new features and bug fixes |
 
-The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.0.0`, build `ab543e8`, `2026-11-02`). A revision ending in `-dirty` means the build contained uncommitted changes.
+The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.1`, build `ab543e8`, `2026-11-02`). A revision ending in `-dirty` means the build contained uncommitted changes.
 
 To release:
 
-1. Change `VERSION_MAJOR`, `VERSION_MINOR` and `VERSION_PATCH` in `version.h`
+1. Change `VERSION_MAJOR` and `VERSION_MINOR` in `version.h`
 2. Add an entry to the changelog below
-3. Commit and tag it: `git tag v1.0.1`
+3. Commit and tag it: `git tag v1.2`
 
 ---
 
 ## Changelog
 
-### v1.0.0 - Police Edition
+### v1.1
+- Rename every drive mode, the name shows on the dashboard
+- Add up to 6 own profiles with their own settings
+- Freely built shortcuts for own profiles and for the master modes: mode button, switching to a mode, indicators, light, brake lever, walk button and full throttle, in any order, with a configurable pause and conflict check
+- The master mode shortcut is editable and can be turned off
+- Dashboard: "Max" label under the speedometer, card content centered and scaled with the card size, profile name in the top chip
+- Settings: tabs wrap on phones so System is always visible
+
+### v1.0 - Police Edition
 First release with its own version numbering. Based on upstream 0.1.10.
 - Master modes without fingerprint reader are entered with 3 fast mode button presses followed by the left indicator (replaces the walk mode trigger)
 - New web interface in HTML/CSS/JS (replaces ESPUI) with a per mode zero start switch, grouped settings, live status, WiFi and fingerprint pages

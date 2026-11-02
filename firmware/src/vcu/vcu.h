@@ -79,11 +79,37 @@ public:
         uint32_t indicatorCounter = 0;
     };
 
+    // A shortcut is a short list of steps. Every step is an input that is repeated count times,
+    // for example "mode button 3 times, then left indicator 1 time".
+    static constexpr uint8_t SHORTCUT_MAX_STEPS = 6;
+    enum StepType : uint8_t {
+        STEP_MODE_ANY = 1, // Any change of the mode button
+        STEP_MODE_1,       // Switching to mode 1, 2 or 3
+        STEP_MODE_2,
+        STEP_MODE_3,
+        STEP_LEFT,         // Left indicator switched on
+        STEP_RIGHT,
+        STEP_LIGHT,        // Headlight switched on or off
+        STEP_BRAKE,        // Brake lever pulled
+        STEP_WALK,         // Walk button pressed
+        STEP_THROTTLE,     // Full throttle
+        STEP_LAST = STEP_THROTTLE
+    };
+    struct Shortcut{
+        uint8_t len;                       // Number of steps, 0 = no shortcut
+        uint8_t type[SHORTCUT_MAX_STEPS];  // StepType
+        uint8_t count[SHORTCUT_MAX_STEPS]; // How often the input is repeated
+    };
+
     struct DriveMode{
         float maxCurrent;
         float maxSpeed;
         bool currentMode;
         bool zeroStart; // Zerostart active immediately
+        // No default member initializers: the built in modes below are initialized as an aggregate
+        char name[24];          // Own name. Empty uses the default name of the web interface
+        bool enabled;           // Custom profiles only: false means the slot is unused
+        Shortcut combo;         // Custom profiles only: the shortcut that starts the profile
         // float maxAccel = 0;
         // float curveScale = 0;
     };
@@ -108,6 +134,15 @@ public:
 
     void setLocked(bool locked);
     void changeDriveMode(DriveMode* mode);
+    // Records an input of the rider and starts a profile when the recent inputs match its shortcut
+    void pushInput(uint8_t type, uint8_t arg, VehicleControls::ControlState& controls);
+    void activateCustom(uint8_t slot, VehicleControls::ControlState& controls, bool noFingerprint);
+    bool shortcutMatches(const Shortcut& s);
+    // "3:3,5:1" means step type 3 three times, then step type 5 once. An empty text is no shortcut.
+    static bool parseShortcut(const char* text, Shortcut& out);
+    static String shortcutToString(const Shortcut& s);
+    // Copies a name without cutting a UTF-8 character in half. Control characters are dropped.
+    static void setProfileName(char* dst, const char* src);
     void updateDriveMode(VehicleControls::ControlState& newControls,uint8_t submode = 0);
 
     void saveSettings();
@@ -134,6 +169,9 @@ public:
 
     static constexpr uint8_t NUMDRIVEMODES = 3;
     static constexpr uint8_t NUMDRIVESUBMODES = 2;
+    static constexpr uint8_t NUMCUSTOMPROFILES = 6; // Own profiles that are started with a shortcut
+    static constexpr uint8_t COMBO_MIN_INPUTS = 3;  // Fewer inputs in total would trigger by accident
+    static constexpr uint8_t COMBO_MAX_INPUTS = 12;
 
     bool masterMode = false;
     bool zerostart = false; // Zerostart override
@@ -195,6 +233,19 @@ public:
     // built in defaults of the normal modes before any saved setting is loaded.
     DriveMode stockModes[NUMDRIVEMODES];
 
+    // Own profiles. A profile runs after its shortcut (mode button presses + indicator) until the mode button is pressed again.
+    DriveMode customModes[NUMCUSTOMPROFILES];
+
+    // Id of the running profile: 0-2 normal modes, 3-5 master modes, 6+ custom profiles, -1 none
+    int8_t getActiveProfile();
+    // Shortcut that toggles the master modes. Only used without fingerprint reader. Empty = off.
+    Shortcut masterCombo;
+    // Longest pause between two inputs of a shortcut
+    uint16_t comboGapMs = 1500;
+    // True if the shortcut does not clash with another one (equal, or the start or end of it).
+    // skipSlot is a custom profile and skipMaster the master shortcut that are left out of the check.
+    bool comboFree(const Shortcut& s, int8_t skipSlot, bool skipMaster);
+
     VehicleControls& controls;
     VescUart vesc;
     FingerprintReader* fingerprint = nullptr;
@@ -248,10 +299,12 @@ protected:
     uint32_t lastEnergyMs = 0;
 
     // Master mode gesture without fingerprint reader: 3 fast mode presses, then left indicator
-    const uint32_t modePressMaxGapMs = 500;      // Max time between two mode presses
-    const uint32_t masterGestureWindowMs = 3000; // Max time from last mode press to left indicator
-    uint8_t modePressCount = 0;
-    uint32_t lastModePressMs = 0;
+    // Recent inputs for the shortcut detection. They are dropped after comboGapMs without a new input.
+    struct Input{ uint8_t type; uint8_t arg; };
+    static constexpr uint8_t INPUT_HISTORY = 16;
+    Input inputs[INPUT_HISTORY];
+    uint8_t inputCount = 0;
+    uint32_t lastInputMs = 0;
 
     const float speedLimBegin = 0.80;
     const float speedLimEnd = 0.95;

@@ -30,14 +30,11 @@ $$('.tab').forEach(tab => tab.addEventListener('click', () => showTab(tab.datase
 
 /* ---------- Drive mode editor ---------- */
 
-function modeCard(set, idx, m) {
-  const card = document.createElement('div');
-  card.className = 'card mode-card' + (set === 1 ? ' master' : '');
-  const title = t(set === 1 ? 'masterModeN' : 'modeN', { n: idx + 1 });
-  let html = `<div class="card-head"><h3>${title}</h3>
-    <button type="button" class="btn small" data-stock="${idx}" title="${t('stockTitle')}">${t('stock')}</button></div>`;
+/* The input rows of one profile. prefix is the start of the setting keys, for example m0_1_ or c2_. */
+function profileFields(prefix, m) {
+  let html = '';
   for (const f of MODE_FIELDS) {
-    const key = `m${set}_${idx}_${f.key}`;
+    const key = prefix + f.key;
     const val = m[f.key];
     if (f.type === 'num') {
       const isSpeed = f.key === 'spd';
@@ -52,15 +49,157 @@ function modeCard(set, idx, m) {
         <small>${t(f.hint)}</small></label>`;
     }
   }
-  card.innerHTML = html;
+  return html;
+}
+
+function nameField(prefix, name, placeholder) {
+  return `<label class="text-field"><span>${t('profileName')}</span>
+    <input type="text" maxlength="23" data-key="${prefix}name" value="${esc(name || '')}" placeholder="${esc(placeholder)}"></label>`;
+}
+
+function modeCard(set, idx, m) {
+  const card = document.createElement('div');
+  card.className = 'card mode-card' + (set === 1 ? ' master' : '');
+  const fallback = t(set === 1 ? 'masterModeN' : 'modeN', { n: idx + 1 });
+  card.innerHTML = `<div class="card-head"><h3>${esc(m.name || fallback)}</h3>
+    <button type="button" class="btn small" data-stock="${idx}" title="${t('stockTitle')}">${t('stock')}</button></div>`
+    + nameField(`m${set}_${idx}_`, m.name, fallback) + profileFields(`m${set}_${idx}_`, m);
+  return card;
+}
+
+/* ---------- Shortcut editor ----------
+   A shortcut is a list of steps. Every step is an input that is repeated a number of times. */
+
+const STEP_TYPES = [
+  [1, 'stepMode'], [2, 'stepMode1'], [3, 'stepMode2'], [4, 'stepMode3'], [5, 'stepLeft'],
+  [6, 'stepRight'], [7, 'stepLight'], [8, 'stepBrake'], [9, 'stepWalk'], [10, 'stepThrottle'],
+];
+const ICON_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>';
+const ICON_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+const ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+
+const comboDraft = {}; /* shortcuts that are still too short to be saved, by editor id */
+
+function parseCombo(text) {
+  return String(text || '').split(',').filter(Boolean).map(p => {
+    const [type, count] = p.split(':').map(Number);
+    return { type, count };
+  });
+}
+const comboText = steps => steps.map(s => `${s.type}:${s.count}`).join(',');
+const comboInputs = steps => steps.reduce((sum, s) => sum + s.count, 0);
+
+function comboSteps(id) {
+  if (comboDraft[id]) return comboDraft[id];
+  return parseCombo(id === 'master' ? cfg.masterCombo : cfg.custom[id].combo);
+}
+
+function comboEditor(id) {
+  const steps = comboSteps(id);
+  const total = comboInputs(steps);
+  const list = steps.map((s, i) => `<li data-i="${i}">
+      <select data-step="type" aria-label="${t('comboTitle')}">${STEP_TYPES.map(([v, key]) => `<option value="${v}"${v === s.type ? ' selected' : ''}>${t(key)}</option>`).join('')}</select>
+      <input type="number" min="1" max="9" step="1" data-step="count" value="${s.count}" aria-label="${t('stepTimes')}">
+      <span class="times">${t('stepTimes')}</span>
+      <span class="spacer"></span>
+      <button type="button" class="step-btn" data-step-move="-1" title="${t('moveUp')}" aria-label="${t('moveUp')}"${i === 0 ? ' disabled' : ''}>${ICON_UP}</button>
+      <button type="button" class="step-btn" data-step-move="1" title="${t('moveDown')}" aria-label="${t('moveDown')}"${i === steps.length - 1 ? ' disabled' : ''}>${ICON_DOWN}</button>
+      <button type="button" class="step-btn" data-step-del title="${t('removeStep')}" aria-label="${t('removeStep')}">${ICON_X}</button>
+    </li>`).join('');
+  let note = '', bad = false;
+  if (steps.length === 0) note = t('noSteps');
+  else if (total < cfg.comboMinInputs) { note = t('comboTooShort', { n: cfg.comboMinInputs }); bad = true; }
+  else if (total > cfg.comboMaxInputs) { note = t('comboTooLong', { n: cfg.comboMaxInputs }); bad = true; }
+  return `<div class="combo-editor" data-combo-id="${id}">
+    <ol class="steps">${list}</ol>
+    <p class="combo-note${bad ? ' bad' : ''}">${note}</p>
+    <button type="button" class="btn small" data-step-add${steps.length >= cfg.maxSteps ? ' disabled' : ''}>${t('addStep')}</button>
+  </div>`;
+}
+
+/* Saves a shortcut once it is valid (or empty). Shorter ones stay as a draft while the rider keeps adding steps. */
+async function commitCombo(id, steps) {
+  comboDraft[id] = steps;
+  const total = comboInputs(steps);
+  if (steps.length && (total < cfg.comboMinInputs || total > cfg.comboMaxInputs)) { renderModes(); return; }
+  const text = comboText(steps);
+  try {
+    await api('/api/config', { [id === 'master' ? 'master_combo' : `c${id}_combo`]: text });
+    if (id === 'master') cfg.masterCombo = text; else cfg.custom[id].combo = text;
+    setDirty(true);
+  } catch (err) {
+    toast(t(err.status === 409 ? 'comboUsed' : 'applyFail'), true);
+  }
+  delete comboDraft[id];
+  renderModes();
+}
+
+function stepsFromDom(editor) {
+  return $$('li', editor).map(li => ({
+    type: Number($('[data-step="type"]', li).value),
+    count: Math.max(1, Math.min(9, Math.round(Number($('[data-step="count"]', li).value) || 1))),
+  }));
+}
+
+document.addEventListener('change', e => {
+  const editor = e.target.closest('[data-combo-id]');
+  if (!editor || !e.target.closest('[data-step]')) return;
+  commitCombo(editor.dataset.comboId === 'master' ? 'master' : Number(editor.dataset.comboId), stepsFromDom(editor));
+});
+
+document.addEventListener('click', e => {
+  const editor = e.target.closest('[data-combo-id]');
+  if (!editor) return;
+  const id = editor.dataset.comboId === 'master' ? 'master' : Number(editor.dataset.comboId);
+  const steps = stepsFromDom(editor);
+  if (e.target.closest('[data-step-add]')) {
+    steps.push({ type: 5, count: 1 });
+  } else if (e.target.closest('[data-step-del]')) {
+    steps.splice(Number(e.target.closest('li').dataset.i), 1);
+  } else if (e.target.closest('[data-step-move]')) {
+    const i = Number(e.target.closest('li').dataset.i);
+    const j = i + Number(e.target.closest('[data-step-move]').dataset.stepMove);
+    if (j < 0 || j >= steps.length) return;
+    [steps[i], steps[j]] = [steps[j], steps[i]];
+  } else {
+    return;
+  }
+  commitCombo(id, steps);
+});
+
+function customCard(n, p) {
+  const card = document.createElement('div');
+  card.className = 'card mode-card custom';
+  const fallback = t('profileDefault', { n: n + 1 });
+  card.innerHTML = `<div class="card-head"><h3>${esc(p.name || fallback)}</h3>
+    <button type="button" class="btn small danger" data-del="${n}">${t('deleteProfile')}</button></div>`
+    + nameField(`c${n}_`, p.name, fallback) + profileFields(`c${n}_`, p)
+    + `<div class="combo-title">${t('comboTitle')}</div>` + comboEditor(n);
   return card;
 }
 
 function renderModes() {
   if (!cfg) return;
-  $('#modeCards').replaceChildren(...cfg.modes[activeSet].map((m, i) => modeCard(activeSet, i, m)));
+  const custom = activeSet === 2;
+  const host = $('#modeCards');
+  if (custom) host.replaceChildren(...cfg.custom.map((p, n) => (p.en ? customCard(n, p) : null)).filter(Boolean));
+  else host.replaceChildren(...cfg.modes[activeSet].map((m, i) => modeCard(activeSet, i, m)));
+  if (activeSet === 1) {
+    const card = document.createElement('div');
+    card.className = 'card mode-card master';
+    card.innerHTML = `<h3>${t('masterComboTitle')}</h3><p>${t('masterComboHint')}</p>` + comboEditor('master');
+    host.appendChild(card);
+  }
+  $('#comboGapCard').hidden = activeSet === 0;
+  $('#customHint').hidden = activeSet === 0;
+  $('#comboGap').value = (cfg.comboGap / 1000).toFixed(1);
+  const used = cfg.custom.filter(p => p.en).length;
+  $('#customBar').hidden = !custom;
+  $('#noProfiles').hidden = !(custom && used === 0);
+  $('#addProfile').disabled = used >= cfg.custom.length;
   $('#set-normal').setAttribute('aria-pressed', String(activeSet === 0));
   $('#set-master').setAttribute('aria-pressed', String(activeSet === 1));
+  $('#set-custom').setAttribute('aria-pressed', String(activeSet === 2));
 }
 
 function fillStatic() {
@@ -76,6 +215,7 @@ function fillStatic() {
 
 $('#set-normal').addEventListener('click', () => { activeSet = 0; renderModes(); });
 $('#set-master').addEventListener('click', () => { activeSet = 1; renderModes(); });
+$('#set-custom').addEventListener('click', () => { activeSet = 2; renderModes(); });
 
 function setDirty(d) {
   dirty = d;
@@ -86,8 +226,11 @@ function setDirty(d) {
 
 /* Keeps the local copy of the mode settings in sync with what was sent to the VCU. */
 function rememberSetting(key, value) {
-  const m = /^m(\d)_(\d)_(cur|spd|cm|zs)$/.exec(key);
-  if (m && cfg) cfg.modes[+m[1]][+m[2]][m[3]] = Number(value);
+  if (!cfg) return;
+  let m = /^m(\d)_(\d)_(cur|spd|cm|zs|name)$/.exec(key);
+  if (m) { cfg.modes[+m[1]][+m[2]][m[3]] = m[3] === 'name' ? String(value) : Number(value); return; }
+  m = /^c(\d)_(cur|spd|cm|zs|name)$/.exec(key);
+  if (m) cfg.custom[+m[1]][m[2]] = m[2] === 'name' ? String(value) : Number(value);
 }
 
 document.addEventListener('change', async e => {
@@ -100,6 +243,7 @@ document.addEventListener('change', async e => {
     await api('/api/config', { [el.dataset.key]: value });
     rememberSetting(el.dataset.key, value);
     setDirty(true);
+    if (/name$/.test(el.dataset.key)) renderModes(); /* the card title shows the name */
   } catch (err) {
     toast(t('applyFail'), true);
   }
@@ -120,6 +264,49 @@ document.addEventListener('click', async e => {
     renderModes();
     setDirty(true);
     toast(t('stockDone', { n: idx + 1 }));
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+});
+
+$('#comboGap').addEventListener('change', async e => {
+  const s = Math.max(0.3, Math.min(3, Number(e.target.value) || 1.5));
+  try {
+    await api('/api/config', { combo_gap: Math.round(s * 1000) });
+    cfg.comboGap = Math.round(s * 1000);
+    setDirty(true);
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+  e.target.value = (cfg.comboGap / 1000).toFixed(1);
+});
+
+/* Add and delete custom profiles. */
+$('#addProfile').addEventListener('click', async () => {
+  const n = cfg.custom.findIndex(p => !p.en);
+  if (n < 0) { toast(t('profilesFull'), true); return; }
+  const data = { [`c${n}_en`]: 1, [`c${n}_cur`]: 20, [`c${n}_spd`]: 15, [`c${n}_cm`]: 0, [`c${n}_zs`]: 0 };
+  try {
+    await api('/api/config', data);
+    Object.assign(cfg.custom[n], { en: 1, cur: 20, spd: 15, cm: 0, zs: 0, name: '', combo: '' });
+    setDirty(true);
+    renderModes();
+    toast(t('profileAdded'));
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+});
+
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-del]');
+  if (!btn || !cfg) return;
+  const n = Number(btn.dataset.del);
+  try {
+    await api('/api/config', { [`c${n}_en`]: 0 });
+    Object.assign(cfg.custom[n], { en: 0, name: '', combo: '' });
+    setDirty(true);
+    renderModes();
+    toast(t('profileDeleted'));
   } catch (err) {
     toast(t('applyFail'), true);
   }
@@ -464,6 +651,12 @@ document.addEventListener('langchange', () => {
   loadInfo();
   try {
     cfg = await api('/api/config');
+    cfg.custom = cfg.custom || [];
+    cfg.masterCombo = cfg.masterCombo || '';
+    cfg.comboGap = cfg.comboGap || 1500;
+    cfg.comboMinInputs = cfg.comboMinInputs || 3;
+    cfg.comboMaxInputs = cfg.comboMaxInputs || 12;
+    cfg.maxSteps = cfg.maxSteps || 6;
     renderModes();
     fillStatic();
   } catch (err) {

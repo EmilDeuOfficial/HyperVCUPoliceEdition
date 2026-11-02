@@ -93,9 +93,19 @@
     <div class="seg" role="group">
       <button type="button" id="set-normal" aria-pressed="true" data-i18n="setNormal">Normal modes</button>
       <button type="button" id="set-master" class="master" aria-pressed="false" data-i18n="setMaster">Master modes</button>
+      <button type="button" id="set-custom" aria-pressed="false" data-i18n="setCustom">My profiles</button>
     </div>
 
     <div class="grid cols" id="modeCards"></div>
+    <p class="hint" id="noProfiles" hidden data-i18n="noProfiles">No own profiles yet. Add one to create your own settings with a shortcut.</p>
+    <div class="btn-row" id="customBar" hidden>
+      <button class="btn primary" type="button" id="addProfile" data-i18n="addProfile">Add profile</button>
+    </div>
+    <p class="hint" id="customHint" hidden data-i18n="comboHint"></p>
+    <div class="card" id="comboGapCard" hidden>
+      <label class="field"><span data-i18n="comboGap">Max pause between inputs</span>
+        <span class="num"><input type="number" id="comboGap" min="0.3" max="3" step="0.1"><em>s</em></span></label>
+    </div>
 
     <h2 class="section-title" data-i18n="regenTitle">Regen braking</h2>
     <div class="card">

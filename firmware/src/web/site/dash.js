@@ -80,11 +80,18 @@ function render(s) {
   fill.style.opacity = pct < 0.4 ? 0 : 1;
   /* The arc shifts from the accent color to the limit color as the speed approaches the limit */
   fill.style.color = `color-mix(in srgb, var(--accent) ${100 - Math.round(pct)}%, var(--limit) ${Math.round(pct)}%)`;
-  setText('barMax', Math.round(toSpeed(maxKmh)) + ' ' + speedUnit());
+  setText('barMax', t('dMax', { n: Math.round(toSpeed(maxKmh)) + ' ' + speedUnit() }));
   topKmh = Math.max(topKmh, s.kmh);
 
   const mode = $('#mode');
-  mode.textContent = s.mode ? t(s.master ? 'dMaster' : 'dMode', { n: s.mode }) : t('dOff');
+  /* The name of the running profile. Own names win over the default names. */
+  let profile = t('dOff');
+  if (s.mode) {
+    if (s.pname) profile = s.pname;
+    else if (s.pid >= 6) profile = t('profileDefault', { n: s.pid - 5 });
+    else profile = t(s.master ? 'dMaster' : 'dMode', { n: s.mode });
+  }
+  mode.textContent = profile;
   mode.classList.toggle('master', !!s.master);
   $('#chipMaster').hidden = !s.master;
   $('#chipZero').hidden = !s.zero;

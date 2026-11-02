@@ -12,6 +12,11 @@ const String nvsKeys_Modes[VCU::NUMDRIVESUBMODES][VCU::NUMDRIVEMODES][3] = {
     {{"M1BCUR","M1BSPD","M1BMOD"},{"M2BCUR","M2BSPD","M2BMOD"},{"M3BCUR","M3BSPD","M3BMOD"}}
 };
 
+// NVS key of the name of a built in mode, for example NM01 for master mode 2
+static String nameKey(uint8_t set, uint8_t idx){
+    return "NM" + String(set) + String(idx);
+}
+
 const String nvsKey_P = "PID_P";
 const String nvsKey_I = "PID_I";
 const String nvsKey_D = "PID_D";
@@ -27,6 +32,15 @@ VCU::VCU(VehicleControls& controls,FingerprintReader* fingerprint)
     instance = this;
     for(uint8_t i = 0;i<NUMDRIVEMODES;i++){
         stockModes[i] = driveModes[0][i];
+    }
+    memset(&masterCombo, 0, sizeof(masterCombo));
+    masterCombo.len = 2;
+    masterCombo.type[0] = STEP_MODE_ANY; masterCombo.count[0] = 3;
+    masterCombo.type[1] = STEP_LEFT;     masterCombo.count[1] = 1;
+    memset(customModes, 0, sizeof(customModes));
+    for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
+        customModes[n].maxCurrent = 20;
+        customModes[n].maxSpeed = 15;
     }
     if(fingerprint){
         fingerprint->registerCallback([](int finger){instance->fpCb(finger);});
@@ -44,6 +58,24 @@ void VCU::saveSettings(){
             NVS.setInt(nvsKeys_Modes[m][i][2],modeSetting,false);
         }
     }
+    // Names of the built in modes and all custom profiles
+    for(uint8_t m = 0;m< NUMDRIVESUBMODES;m++){
+        for(uint8_t i = 0;i<NUMDRIVEMODES;i++){
+            NVS.setString(nameKey(m,i),String(driveModes[m][i].name),false);
+        }
+    }
+    for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
+        String k = "CU" + String(n);
+        const DriveMode& p = customModes[n];
+        NVS.setInt(k + "EN",p.enabled ? 1 : 0,false);
+        NVS.setFloat(k + "CUR",p.maxCurrent,false);
+        NVS.setFloat(k + "SPD",p.maxSpeed,false);
+        NVS.setInt(k + "MOD",(p.currentMode ? 1 : 0) | (p.zeroStart ? 0b10 : 0),false);
+        NVS.setString(k + "NAM",String(p.name),false);
+        NVS.setString(k + "CMB",shortcutToString(p.combo),false);
+    }
+    NVS.setString("MCMB",shortcutToString(masterCombo),false);
+    NVS.setInt("CGAP",comboGapMs,false);
     NVS.setFloat(nvsKey_P,speedP,false);
     NVS.setFloat(nvsKey_I,speedI,false);
     NVS.setFloat(nvsKey_D,speedD,false);
@@ -67,6 +99,32 @@ void VCU::loadSettings(){
             }            
         }
     }
+    for(uint8_t m = 0;m< NUMDRIVESUBMODES;m++){
+        for(uint8_t i = 0;i<NUMDRIVEMODES;i++){
+            setProfileName(driveModes[m][i].name,NVS.getString(nameKey(m,i),"").c_str());
+        }
+    }
+    for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
+        String k = "CU" + String(n);
+        DriveMode& p = customModes[n];
+        p.enabled = NVS.getInt(k + "EN",0) != 0;
+        p.maxCurrent = NVS.getFloat(k + "CUR",p.maxCurrent);
+        p.maxSpeed = NVS.getFloat(k + "SPD",p.maxSpeed);
+        int16_t modeSetting = NVS.getInt(k + "MOD",0);
+        p.currentMode = (modeSetting & 0b1) != 0;
+        p.zeroStart = (modeSetting & 0b10) != 0;
+        setProfileName(p.name,NVS.getString(k + "NAM","").c_str());
+        if(!parseShortcut(NVS.getString(k + "CMB","").c_str(),p.combo)){
+            memset(&p.combo,0,sizeof(p.combo));
+        }
+    }
+    if(NVS.getString("MCMB","-") != "-"){ // Keep the default when nothing was saved. An empty text means the shortcut was turned off.
+        if(!parseShortcut(NVS.getString("MCMB","").c_str(),masterCombo)){
+            memset(&masterCombo,0,sizeof(masterCombo));
+        }
+    }
+    int32_t gap = NVS.getInt("CGAP",comboGapMs);
+    comboGapMs = constrain(gap,300,3000);
     speedP = NVS.getFloat(nvsKey_P,speedP);
     speedI = NVS.getFloat(nvsKey_I,speedI);
     speedD = NVS.getFloat(nvsKey_D,speedD);
@@ -147,22 +205,17 @@ void VCU::task(void * pvParameters){
             }
             updateDriveMode(newControls,masterMode ? 1 : 0);
 
-            // Count fast mode button presses for the master mode gesture
-            uint32_t now = millis();
-            if(now - lastModePressMs > modePressMaxGapMs){
-                modePressCount = 0;
-            }
-            modePressCount++;
-            lastModePressMs = now;
         }
 
-        // Without fingerprint reader: 3 fast mode presses, then left indicator toggles master mode
-        if(!fingerprint || !fingerprint->getConnected()){
-            bool leftIndicatorEdge = (newControls.indicators & 0x01) && !(curControlState.indicators & 0x01);
-            if(leftIndicatorEdge && modePressCount == 3 && (millis() - lastModePressMs) < masterGestureWindowMs){
-                modePressCount = 0;
-                fpCb(1); // Force master finger
-            }
+        // Inputs for the shortcuts. The order of the checks is the order they are recorded when several happen at once.
+        if(newControls.connected){
+            if(newControls.mode != curControlState.mode) pushInput(STEP_MODE_ANY, newControls.mode, newControls);
+            if((newControls.indicators & 0x01) && !(curControlState.indicators & 0x01)) pushInput(STEP_LEFT, 0, newControls);
+            if((newControls.indicators & 0x02) && !(curControlState.indicators & 0x02)) pushInput(STEP_RIGHT, 0, newControls);
+            if(newControls.light != curControlState.light) pushInput(STEP_LIGHT, 0, newControls);
+            if(newControls.brake && !curControlState.brake) pushInput(STEP_BRAKE, 0, newControls);
+            if(newControls.specialmode && !curControlState.specialmode) pushInput(STEP_WALK, 0, newControls);
+            if(curControlState.throttleRaw < 0.5f && newControls.throttleRaw >= 0.9f) pushInput(STEP_THROTTLE, 0, newControls);
         }
 
         if(newControls.brake && curSpeedKmh < minspeed){
@@ -220,6 +273,176 @@ void VCU::updateEnergy(){
     }
     if(windowKm > 0.05f){
         whPerKm = max(minWhPerKm, windowWh / windowKm);
+    }
+}
+
+void VCU::setProfileName(char* dst, const char* src){
+    size_t n = 0;
+    const uint8_t* p = (const uint8_t*)src;
+    while(*p && n < 23){
+        size_t len = (*p < 0x80) ? 1 : ((*p >> 5) == 0x6) ? 2 : ((*p >> 4) == 0xE) ? 3 : ((*p >> 3) == 0x1E) ? 4 : 0;
+        if(len == 0 || n + len > 23) break; // Invalid byte or would not fit completely
+        bool ok = true;
+        for(size_t k = 1; k < len; k++){
+            if((p[k] & 0xC0) != 0x80){ ok = false; break; } // Truncated sequence
+        }
+        if(!ok) break;
+        if(len == 1 && *p < 0x20){ p++; continue; } // Control character
+        memcpy(dst + n, p, len);
+        n += len;
+        p += len;
+    }
+    dst[n] = 0;
+}
+
+int8_t VCU::getActiveProfile(){
+    for(uint8_t m = 0;m<NUMDRIVESUBMODES;m++){
+        for(uint8_t i = 0;i<NUMDRIVEMODES;i++){
+            if(curDriveMode == &driveModes[m][i]) return m*NUMDRIVEMODES + i;
+        }
+    }
+    for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
+        if(curDriveMode == &customModes[n]) return NUMDRIVESUBMODES*NUMDRIVEMODES + n;
+    }
+    return -1;
+}
+
+// Expands a shortcut into the list of its single inputs
+static uint8_t flattenShortcut(const VCU::Shortcut& s, uint8_t* out){
+    uint8_t n = 0;
+    for(uint8_t i = 0;i<s.len && i<VCU::SHORTCUT_MAX_STEPS;i++){
+        for(uint8_t k = 0;k<s.count[i] && n<VCU::COMBO_MAX_INPUTS;k++){
+            out[n++] = s.type[i];
+        }
+    }
+    return n;
+}
+
+static bool stepsOverlap(uint8_t a, uint8_t b){
+    if(a == b) return true;
+    // "Any mode change" also happens when switching to a specific mode
+    bool aMode = a >= VCU::STEP_MODE_1 && a <= VCU::STEP_MODE_3;
+    bool bMode = b >= VCU::STEP_MODE_1 && b <= VCU::STEP_MODE_3;
+    return (a == VCU::STEP_MODE_ANY && bMode) || (b == VCU::STEP_MODE_ANY && aMode);
+}
+
+// Two shortcuts clash when one of them is equal to, or the start or the end of the other
+static bool shortcutsClash(const VCU::Shortcut& x, const VCU::Shortcut& y){
+    uint8_t a[VCU::COMBO_MAX_INPUTS], b[VCU::COMBO_MAX_INPUTS];
+    uint8_t na = flattenShortcut(x, a), nb = flattenShortcut(y, b);
+    if(na == 0 || nb == 0) return false;
+    const uint8_t* shortList = na <= nb ? a : b;
+    const uint8_t* longList = na <= nb ? b : a;
+    uint8_t ns = na <= nb ? na : nb, nl = na <= nb ? nb : na;
+    bool prefix = true, suffix = true;
+    for(uint8_t i = 0;i<ns;i++){
+        if(!stepsOverlap(shortList[i], longList[i])) prefix = false;
+        if(!stepsOverlap(shortList[i], longList[nl - ns + i])) suffix = false;
+    }
+    return prefix || suffix;
+}
+
+bool VCU::comboFree(const Shortcut& s, int8_t skipSlot, bool skipMaster){
+    if(s.len == 0) return true;
+    if(!skipMaster && shortcutsClash(s, masterCombo)) return false;
+    for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
+        if((int8_t)n == skipSlot || !customModes[n].enabled) continue;
+        if(shortcutsClash(s, customModes[n].combo)) return false;
+    }
+    return true;
+}
+
+bool VCU::parseShortcut(const char* text, Shortcut& out){
+    memset(&out, 0, sizeof(out));
+    if(!text || !*text) return true; // No shortcut
+    const char* p = text;
+    uint8_t total = 0;
+    while(*p){
+        int type = 0, count = 0, used = 0;
+        if(sscanf(p, "%d:%d%n", &type, &count, &used) != 2) break;
+        if(type < 1 || type > STEP_LAST || count < 1 || count > 9 || out.len >= SHORTCUT_MAX_STEPS) break;
+        total += count;
+        out.type[out.len] = type;
+        out.count[out.len] = count;
+        out.len++;
+        p += used;
+        if(*p == ',') p++;
+        else if(*p) break;
+        if(!*p && p[-1] != ',') {
+            if(total >= COMBO_MIN_INPUTS && total <= COMBO_MAX_INPUTS) return true;
+            break;
+        }
+    }
+    memset(&out, 0, sizeof(out));
+    return false;
+}
+
+String VCU::shortcutToString(const Shortcut& s){
+    String r;
+    for(uint8_t i = 0;i<s.len && i<SHORTCUT_MAX_STEPS;i++){
+        if(i) r += ',';
+        r += String(s.type[i]) + ":" + String(s.count[i]);
+    }
+    return r;
+}
+
+// True if the last inputs are exactly the inputs of the shortcut
+bool VCU::shortcutMatches(const Shortcut& s){
+    uint8_t total = 0;
+    for(uint8_t i = 0;i<s.len;i++) total += s.count[i];
+    if(s.len == 0 || total < COMBO_MIN_INPUTS || total > inputCount) return false;
+    uint8_t pos = inputCount - total;
+    for(uint8_t i = 0;i<s.len;i++){
+        for(uint8_t k = 0;k<s.count[i];k++, pos++){
+            uint8_t step = s.type[i];
+            const Input& in = inputs[pos];
+            bool ok;
+            if(step == STEP_MODE_ANY) ok = in.type == STEP_MODE_ANY;
+            else if(step >= STEP_MODE_1 && step <= STEP_MODE_3) ok = in.type == STEP_MODE_ANY && in.arg == step - STEP_MODE_1 + 1;
+            else ok = in.type == step;
+            if(!ok) return false;
+        }
+    }
+    return true;
+}
+
+void VCU::pushInput(uint8_t type, uint8_t arg, VehicleControls::ControlState& controls){
+    uint32_t now = millis();
+    if(inputCount && now - lastInputMs > comboGapMs){
+        inputCount = 0; // Too long a pause: a new shortcut starts
+    }
+    lastInputMs = now;
+    if(inputCount == INPUT_HISTORY){
+        memmove(inputs, inputs + 1, (INPUT_HISTORY - 1) * sizeof(Input));
+        inputCount--;
+    }
+    inputs[inputCount].type = type;
+    inputs[inputCount].arg = arg;
+    inputCount++;
+
+    bool noFingerprint = !fingerprint || !fingerprint->getConnected();
+    if(noFingerprint && shortcutMatches(masterCombo)){
+        inputCount = 0;
+        fpCb(1); // Force master finger
+        return;
+    }
+    for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
+        if(customModes[n].enabled && shortcutMatches(customModes[n].combo)){
+            inputCount = 0;
+            activateCustom(n, controls, noFingerprint);
+            return;
+        }
+    }
+}
+
+void VCU::activateCustom(uint8_t slot, VehicleControls::ControlState& controls, bool noFingerprint){
+    if(controls.mode == 0 || locked) return;
+    if(!noFingerprint && !masterMode) return; // With a fingerprint reader only master fingers may use shortcuts
+    DriveMode& p = customModes[slot];
+    if(curDriveMode == &p){
+        updateDriveMode(controls,masterMode ? 1 : 0); // Same shortcut again: back to the normal mode
+    }else{
+        changeDriveMode(&p);
     }
 }
 

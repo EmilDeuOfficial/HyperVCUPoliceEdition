@@ -7,6 +7,11 @@ const DEMO = location.protocol === 'file:' || /[?&]demo(=|&|$)/.test(location.se
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
+/* Escapes text that is put into HTML. */
+function esc(text) {
+  return String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
 function fmt(v, digits = 0) {
   return Number.isFinite(v) ? v.toFixed(digits) : '-';
 }
@@ -16,7 +21,11 @@ async function api(path, data) {
   if (DEMO) return demoApi(path, data);
   const opt = data === undefined ? {} : { method: 'POST', body: new URLSearchParams(data) };
   const res = await fetch(path, { ...opt, cache: 'no-store' });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
+  if (!res.ok) {
+    const err = new Error('HTTP ' + res.status);
+    err.status = res.status;
+    throw err;
+  }
   return res.json();
 }
 
@@ -154,13 +163,40 @@ function toast(text, isError = false) {
 
 const demoCfg = {
   modes: [
-    [{ cur: 20, spd: 10, cm: 0, zs: 0 }, { cur: 30, spd: 15, cm: 0, zs: 0 }, { cur: 35, spd: 21, cm: 0, zs: 0 }],
-    [{ cur: 20, spd: 21, cm: 1, zs: 1 }, { cur: 35, spd: 21, cm: 1, zs: 1 }, { cur: 50, spd: 40, cm: 1, zs: 1 }],
+    [{ cur: 20, spd: 10, cm: 0, zs: 0, name: '' }, { cur: 30, spd: 15, cm: 0, zs: 0, name: '' }, { cur: 35, spd: 21, cm: 0, zs: 0, name: '' }],
+    [{ cur: 20, spd: 21, cm: 1, zs: 1, name: '' }, { cur: 35, spd: 21, cm: 1, zs: 1, name: '' }, { cur: 50, spd: 40, cm: 1, zs: 1, name: '' }],
   ],
+  custom: [
+    { en: 1, name: 'Sport', cur: 40, spd: 25, cm: 1, zs: 1, combo: '1:4,5:1' },
+    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
+    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
+    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
+    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
+    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
+  ],
+  masterCombo: '1:3,5:1', comboGap: 1500, comboMinInputs: 3, comboMaxInputs: 12, maxSteps: 6,
   pid: { p: 160, i: 2, d: 50, ilim: 500, ilimneg: -100 },
   brake: { reg: 15, off: 0, ramp: 15 },
   stock: [{ cur: 20, spd: 10, cm: 0, zs: 0 }, { cur: 30, spd: 15, cm: 0, zs: 0 }, { cur: 35, spd: 21, cm: 0, zs: 0 }],
 };
+/* Demo version of the clash check of the VCU: equal, or the start or end of another shortcut. */
+function demoSteps(text) {
+  return text.split(',').filter(Boolean).flatMap(p => { const [t, n] = p.split(':').map(Number); return Array(n).fill(t); });
+}
+function demoOverlap(a, b) {
+  return a === b || (a === 1 && b >= 2 && b <= 4) || (b === 1 && a >= 2 && a <= 4);
+}
+function demoClash(x, y) {
+  const a = demoSteps(x), b = demoSteps(y);
+  if (!a.length || !b.length) return false;
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+  return s.every((v, i) => demoOverlap(v, l[i])) || s.every((v, i) => demoOverlap(v, l[l.length - s.length + i]));
+}
+function demoComboFree(text, skipSlot, skipMaster) {
+  if (!skipMaster && demoClash(text, demoCfg.masterCombo)) return false;
+  return !demoCfg.custom.some((p, i) => i !== skipSlot && p.en && demoClash(text, p.combo));
+}
+
 const demoWifi = { ssid: '', pass: '', apssid: 'Hyper VCU', appass: 'hypervcu', hidden: 0 };
 
 let demoSoc = 82;
@@ -187,19 +223,39 @@ function demoState() {
     cells: Array.from({ length: 13 }, (_, i) => 3.9 + Math.sin(i + t / 9) * 0.01 - (100 - demoSoc) * 0.004),
     fp: 'last:3', fpPresent: true,
     target: thr * demoCfg.modes[0][mode - 1].cur,
+    pid: Math.floor(t / 40) % 2 ? 6 : mode - 1, pname: Math.floor(t / 40) % 2 ? demoCfg.custom[0].name : '',
     perr: 0.4, ierr: 12, derr: -0.1,
   };
 }
 
 function demoApi(path, data) {
-  return new Promise(resolve => setTimeout(() => {
+  return new Promise((resolve, reject) => setTimeout(() => {
     if (path === '/api/state') return resolve(demoState());
-    if (path === '/api/info') return resolve({ version: '1.0.0', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
+    if (path === '/api/info') return resolve({ version: '1.1', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
     if (path === '/api/config') {
       if (data) {
         for (const [k, v] of Object.entries(data)) {
-          let m = /^m(\d)_(\d)_(cur|spd|cm|zs)$/.exec(k);
-          if (m) { demoCfg.modes[+m[1]][+m[2]][m[3]] = +v; continue; }
+          let m = /^m(\d)_(\d)_(cur|spd|cm|zs|name)$/.exec(k);
+          if (m) { demoCfg.modes[+m[1]][+m[2]][m[3]] = m[3] === 'name' ? String(v) : +v; continue; }
+          m = /^c(\d)_(cur|spd|cm|zs|name|en)$/.exec(k);
+          if (m) {
+            const p = demoCfg.custom[+m[1]];
+            if (m[2] === 'en' && +v === 0) Object.assign(p, { en: 0, name: '', combo: '' });
+            else p[m[2] === 'en' ? 'en' : m[2]] = m[2] === 'name' ? String(v) : +v;
+            continue;
+          }
+          m = /^c(\d)_combo$/.exec(k);
+          if (m) {
+            if (!demoComboFree(String(v), +m[1], false)) { const err = new Error('HTTP 409'); err.status = 409; return reject(err); }
+            demoCfg.custom[+m[1]].combo = String(v);
+            continue;
+          }
+          if (k === 'master_combo') {
+            if (!demoComboFree(String(v), -1, true)) { const err = new Error('HTTP 409'); err.status = 409; return reject(err); }
+            demoCfg.masterCombo = String(v);
+            continue;
+          }
+          if (k === 'combo_gap') { demoCfg.comboGap = +v; continue; }
           m = /^pid_(p|i|d|ilim|ilimneg)$/.exec(k);
           if (m) { demoCfg.pid[m[1]] = +v; continue; }
           m = /^brk_(reg|off|ramp)$/.exec(k);

@@ -151,6 +151,9 @@ static void handleState(AsyncWebServerRequest* request){
     }
     json += "],";
 
+    int8_t pid = v->getActiveProfile();
+    json += "\"pid\":" + String(pid) + ",\"pname\":" + jsonStr(pid >= 0 && v->curDriveMode ? v->curDriveMode->name : "") + ",";
+
     snprintf(buf, sizeof(buf),
         "\"target\":%.1f,\"perr\":%.2f,\"ierr\":%.1f,\"derr\":%.2f,\"fpPresent\":%d,\"fp\":",
         fin(v->lastCurrent), fin(v->speedPv), fin(v->speedIv), fin(v->speedDv), fpOk);
@@ -163,20 +166,42 @@ static void handleState(AsyncWebServerRequest* request){
 
 // ---------- API: drive mode configuration ----------
 
+static String modeJson(const VCU::DriveMode& d, bool custom){
+    char buf[96];
+    snprintf(buf, sizeof(buf), "{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d,\"name\":", d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart);
+    String json = buf;
+    json += jsonStr(d.name);
+    if(custom){
+        snprintf(buf, sizeof(buf), ",\"en\":%d,\"combo\":\"", d.enabled);
+        json += buf;
+        json += VCU::shortcutToString(d.combo);
+        json += "\"";
+    }
+    json += "}";
+    return json;
+}
+
 static void handleConfigGet(AsyncWebServerRequest* request){
     VCU* v = theVcu;
     String json = "{\"modes\":[";
-    char buf[128];
+    char buf[160];
     for(uint8_t m = 0; m < VCU::NUMDRIVESUBMODES; m++){
         json += m ? ",[" : "[";
         for(uint8_t i = 0; i < VCU::NUMDRIVEMODES; i++){
-            const VCU::DriveMode& d = v->driveModes[m][i];
-            snprintf(buf, sizeof(buf), "%s{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d}", i ? "," : "", d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart);
-            json += buf;
+            if(i) json += ",";
+            json += modeJson(v->driveModes[m][i], false);
         }
         json += "]";
     }
-    snprintf(buf, sizeof(buf), "],\"pid\":{\"p\":%.2f,\"i\":%.2f,\"d\":%.2f,", v->speedP, v->speedI, v->speedD);
+    json += "],\"custom\":[";
+    for(uint8_t n = 0; n < VCU::NUMCUSTOMPROFILES; n++){
+        if(n) json += ",";
+        json += modeJson(v->customModes[n], true);
+    }
+    json += "],\"masterCombo\":\"" + VCU::shortcutToString(v->masterCombo) + "\",";
+    snprintf(buf, sizeof(buf), "\"comboGap\":%u,\"comboMinInputs\":%u,\"comboMaxInputs\":%u,\"maxSteps\":%u,", v->comboGapMs, VCU::COMBO_MIN_INPUTS, VCU::COMBO_MAX_INPUTS, VCU::SHORTCUT_MAX_STEPS);
+    json += buf;
+    snprintf(buf, sizeof(buf), "\"pid\":{\"p\":%.2f,\"i\":%.2f,\"d\":%.2f,", v->speedP, v->speedI, v->speedD);
     json += buf;
     snprintf(buf, sizeof(buf), "\"ilim\":%.0f,\"ilimneg\":%.0f},", v->speedIlim, v->speedIlimneg);
     json += buf;
@@ -191,28 +216,75 @@ static void handleConfigGet(AsyncWebServerRequest* request){
     request->send(200, "application/json", json);
 }
 
-// Applies one "key=value" pair. Returns false for unknown keys.
-static bool applyConfigParam(VCU* v, const String& key, const String& value){
+// Result of applying one setting
+enum ApplyResult { APPLY_UNKNOWN = 0, APPLY_OK = 1, APPLY_CONFLICT = 2 };
+
+// A profile that is switched off or removed must not stay active
+static void leaveProfile(VCU* v, const VCU::DriveMode* p){
+    if(v->curDriveMode != p) return;
+    VehicleControls::ControlState cs = v->getControlState();
+    if(cs.mode) v->updateDriveMode(cs, v->masterMode ? 1 : 0);
+    else v->curDriveMode = nullptr;
+}
+
+static bool setModeField(VCU::DriveMode& d, const char* field, const String& value){
+    float f = value.toFloat();
+    if(!strcmp(field, "cur")){ d.maxCurrent = constrain(f, 0.0f, 100.0f); return true; }
+    if(!strcmp(field, "spd")){ d.maxSpeed = constrain(f, 0.0f, 100.0f); return true; }
+    if(!strcmp(field, "cm")){ d.currentMode = f != 0; return true; }
+    if(!strcmp(field, "zs")){ d.zeroStart = f != 0; return true; }
+    if(!strcmp(field, "name")){ VCU::setProfileName(d.name, value.c_str()); return true; }
+    return false;
+}
+
+// Applies one "key=value" pair.
+static ApplyResult applyConfigParam(VCU* v, const String& key, const String& value){
     float f = value.toFloat();
     int set, idx;
     char field[8];
     if(sscanf(key.c_str(), "m%d_%d_%7s", &set, &idx, field) == 3 && set >= 0 && set < VCU::NUMDRIVESUBMODES && idx >= 0 && idx < VCU::NUMDRIVEMODES){
-        VCU::DriveMode& d = v->driveModes[set][idx];
-        if(!strcmp(field, "cur")){ d.maxCurrent = constrain(f, 0.0f, 100.0f); return true; }
-        if(!strcmp(field, "spd")){ d.maxSpeed = constrain(f, 0.0f, 100.0f); return true; }
-        if(!strcmp(field, "cm")){ d.currentMode = f != 0; return true; }
-        if(!strcmp(field, "zs")){ d.zeroStart = f != 0; return true; }
-        return false;
+        return setModeField(v->driveModes[set][idx], field, value) ? APPLY_OK : APPLY_UNKNOWN;
     }
-    if(key == "pid_p"){ v->speedP = constrain(f, 0.0f, 2000.0f); return true; }
-    if(key == "pid_i"){ v->speedI = constrain(f, 0.0f, 2000.0f); return true; }
-    if(key == "pid_d"){ v->speedD = constrain(f, 0.0f, 2000.0f); return true; }
-    if(key == "pid_ilim"){ v->speedIlim = f; return true; }
-    if(key == "pid_ilimneg"){ v->speedIlimneg = f; return true; }
-    if(key == "brk_reg"){ v->brakeCurrent = constrain(f, 0.0f, 150.0f); return true; }
-    if(key == "brk_off"){ v->offThrottleBrake = constrain(f, 0.0f, 150.0f); return true; }
-    if(key == "brk_ramp"){ v->brakeRamp = constrain(f, 0.0f, 250.0f); return true; }
-    return false;
+    // Custom profiles: c<slot>_<field>
+    if(sscanf(key.c_str(), "c%d_%7s", &idx, field) == 2 && idx >= 0 && idx < VCU::NUMCUSTOMPROFILES){
+        VCU::DriveMode& p = v->customModes[idx];
+        if(!strcmp(field, "en")){
+            if(f != 0){
+                p.enabled = true;
+            }else{
+                leaveProfile(v, &p);
+                p.enabled = false; // The slot is reset so it starts clean when it is added again
+                memset(&p.combo, 0, sizeof(p.combo));
+                p.name[0] = 0;
+            }
+            return APPLY_OK;
+        }
+        if(!strcmp(field, "combo")){
+            VCU::Shortcut sc;
+            if(!VCU::parseShortcut(value.c_str(), sc)) return APPLY_UNKNOWN;
+            if(!v->comboFree(sc, idx, false)) return APPLY_CONFLICT;
+            p.combo = sc;
+            return APPLY_OK;
+        }
+        return setModeField(p, field, value) ? APPLY_OK : APPLY_UNKNOWN;
+    }
+    if(key == "master_combo"){
+        VCU::Shortcut sc;
+        if(!VCU::parseShortcut(value.c_str(), sc)) return APPLY_UNKNOWN;
+        if(!v->comboFree(sc, -1, true)) return APPLY_CONFLICT;
+        v->masterCombo = sc;
+        return APPLY_OK;
+    }
+    if(key == "combo_gap"){ v->comboGapMs = constrain((int)f, 300, 3000); return APPLY_OK; }
+    if(key == "pid_p"){ v->speedP = constrain(f, 0.0f, 2000.0f); return APPLY_OK; }
+    if(key == "pid_i"){ v->speedI = constrain(f, 0.0f, 2000.0f); return APPLY_OK; }
+    if(key == "pid_d"){ v->speedD = constrain(f, 0.0f, 2000.0f); return APPLY_OK; }
+    if(key == "pid_ilim"){ v->speedIlim = f; return APPLY_OK; }
+    if(key == "pid_ilimneg"){ v->speedIlimneg = f; return APPLY_OK; }
+    if(key == "brk_reg"){ v->brakeCurrent = constrain(f, 0.0f, 150.0f); return APPLY_OK; }
+    if(key == "brk_off"){ v->offThrottleBrake = constrain(f, 0.0f, 150.0f); return APPLY_OK; }
+    if(key == "brk_ramp"){ v->brakeRamp = constrain(f, 0.0f, 250.0f); return APPLY_OK; }
+    return APPLY_UNKNOWN;
 }
 
 static void handleConfigPost(AsyncWebServerRequest* request){
@@ -221,7 +293,12 @@ static void handleConfigPost(AsyncWebServerRequest* request){
     for(size_t i = 0; i < request->params(); i++){
         const AsyncWebParameter* p = request->getParam(i);
         if(!p->isPost()) continue;
-        if(!applyConfigParam(v, p->name(), p->value())){
+        ApplyResult r = applyConfigParam(v, p->name(), p->value());
+        if(r == APPLY_CONFLICT){
+            sendError(request, 409, "Shortcut already used");
+            return;
+        }
+        if(r != APPLY_OK){
             sendError(request, 400, "Unknown setting");
             return;
         }
