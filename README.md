@@ -30,7 +30,7 @@ A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmwa
 
 - Joyor T6E scooter with original display and controls
 - VESC based motor controller (firmware above V6.06, V7.0 recommended)
-- Hyper VCU board ([Hardware](Hardware/README.md)) with ESP32-S3
+- Hyper VCU board ([hardware](hardware/README.md)) with ESP32-S3
 - Optional: R503 fingerprint reader
 - [PlatformIO](https://platformio.org) to build and flash the firmware
 
@@ -97,14 +97,6 @@ Errors are bit masked, multiple can appear at once.
 | VCUERR_LOCKED (fingerprint locked) | 0x01 |
 | VCUERR_VESCNOK (VESC error or disconnected) | 0x10 |
 | VCUERR_VESCTEMP (motor or MOSFET hot) | 0x20 |
-
----
-
-## Screenshots
-
-![Drive page](doc/img/drivepage.png)
-![Mode page](doc/img/modepage.png)
-![System page](doc/img/syspage.png)
 
 ---
 
@@ -219,8 +211,9 @@ UART between controller and display, 9600 baud, 20 byte frames every 50ms, XOR c
 ## File Structure
 
 ```
-Firmware\
+firmware\
   platformio.ini         <- build environments (USB and OTA)
+  platformio_upload.py   <- OTA upload script
   include\
     pins.h               <- pin mapping and version
     vcu.h                <- drive modes, VCU and display interface
@@ -228,6 +221,7 @@ Firmware\
     ui.h                 <- web interface
     fingerprint.h        <- R503 fingerprint reader
     jbd_bms.h            <- JBD BMS over BLE
+    jbd_bms_data.h       <- JBD BMS data structures
   src\
     main.cpp             <- setup and task start
     vcu.cpp              <- motor control, lights, locking
@@ -235,12 +229,13 @@ Firmware\
     ui.cpp               <- ESPUI web interface and WiFi
     fingerprint.cpp
     jbd_bms.cpp
-Hardware\
-  V1.1\                  <- board V1.1 notes and schematic
-  V1.3\                  <- board V1.3 notes, known errors and schematic
-VESC Configs\
-  MKS_75100_V2\          <- VESC motor and app config
-doc\img\                 <- screenshots
+    jbd_bms_data.cpp
+hardware\
+  README.md              <- hardware notes
+  V1.1\                  <- board V1.1 notes and schematic (PDF)
+  V1.3\                  <- board V1.3 notes and schematic (PDF)
+LICENSE                  <- GPL-3.0
+README.md
 ```
 
 ---
