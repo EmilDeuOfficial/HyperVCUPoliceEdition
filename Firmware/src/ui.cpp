@@ -18,7 +18,7 @@ bool WEBGUI::hiddenAp = false;
 IPAddress apIP(10, 13, 37, 1);
 // DNSServer dnsServer;
 // const byte DNS_PORT = 53;
-const unsigned int tempStrLen = 150;
+const unsigned int tempStrLen = 250;
 char controlStr[tempStrLen];
 
 uint16_t WEBGUI::wifi_ssid_text,WEBGUI::batCellsLabel, WEBGUI::wifi_pass_text,WEBGUI::wifi_ap_pass_text,WEBGUI::wifi_ap_ssid_text;
@@ -127,7 +127,7 @@ void WEBGUI::update(){
         // Controls
         // char controlStr[tempStrLen];
         VehicleControls::ControlState controls = vcu->controls.getControls();
-        snprintf(controlStr,tempStrLen,"Connected: %d, Mode: %d, Ind: %d, Light: %d, Walk: %d, Brake: %d, Throttle: %f",controls.connected, controls.mode,controls.indicators,controls.light,controls.specialmode,controls.brake,controls.throttle);
+        snprintf(controlStr,tempStrLen,"Connected: %d, Mode: %d, Ind: %d, Light: %d, Walk: %d, Brake: %d, Throttle: %f\nMaster: %d, Zerostart: %d, Locked: %d",controls.connected, controls.mode,controls.indicators,controls.light,controls.specialmode,controls.brake,controls.throttle,vcu->masterMode,vcu->zerostart,vcu->locked);
         ESPUI.updateLabel(controlsLabel,controlStr);
         // Tuning
         snprintf(controlStr,tempStrLen,"PErr: %f\nIerr: %f\nDerr: %f\nCurrent target: %fA",vcu->speedPv,vcu->speedIv,vcu->speedDv,vcu->lastCurrent);
@@ -315,8 +315,8 @@ void WEBGUI::setup(VCU* vcu)
     // Drive modes
     ESPUI.addControl(ControlType::Separator, "Tuning", "", ControlColor::None, tabModes);
     uint16_t speedControlP = ESPUI.addControl(Number, "P", String(vcu->speedP), Wetasphalt, tabModes, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->speedP = sender->value.toFloat();});
-    uint16_t speedControlI = ESPUI.addControl(Number, "I", String(vcu->speedI), Wetasphalt, tabModes, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->speedI = sender->value.toFloat();});
-    uint16_t speedControlD = ESPUI.addControl(Number, "D", String(vcu->speedD), Wetasphalt, tabModes, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->speedD = sender->value.toFloat();});
+    uint16_t speedControlI = ESPUI.addControl(Number, "I", String(vcu->speedI), Wetasphalt, speedControlP, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->speedI = sender->value.toFloat();});
+    uint16_t speedControlD = ESPUI.addControl(Number, "D", String(vcu->speedD), Wetasphalt, speedControlP, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->speedD = sender->value.toFloat();});
     uint16_t speedControlIlim = ESPUI.addControl(Number, "I limit (DEBUG. NOT SAVED)", String(vcu->speedIlim), Wetasphalt, tabModes, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->speedIlim = sender->value.toFloat();});
     uint16_t speedControlIlimneg = ESPUI.addControl(Number, "I limit neg (DEBUG. NOT SAVED)", String(vcu->speedIlimneg), Wetasphalt, speedControlIlim, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->speedIlimneg = sender->value.toFloat();});
 
@@ -337,22 +337,23 @@ void WEBGUI::setup(VCU* vcu)
     uint16_t brakeregenNum = ESPUI.addControl(Number, "Brake regen current A", String(vcu->brakeCurrent), ControlColor::Carrot, tabModes, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->brakeCurrent = max(0.0f,sender->value.toFloat());});
     ESPUI.addControl(Min, "", "0", None, brakeregenNum);
     ESPUI.addControl(Max, "", "150", None, brakeregenNum);
-    uint16_t offThregenNum = ESPUI.addControl(Number, "Off throttle regen current A", String(vcu->offThrottleBrake), ControlColor::Carrot, tabModes, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->offThrottleBrake = max(0.0f,sender->value.toFloat());});
+    uint16_t offThregenNum = ESPUI.addControl(Number, "Off throttle regen current A", String(vcu->offThrottleBrake), ControlColor::Carrot, brakeregenNum, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->offThrottleBrake = max(0.0f,sender->value.toFloat());});
     ESPUI.addControl(Min, "", "0", None, offThregenNum);
     ESPUI.addControl(Max, "", "150", None, offThregenNum);
-    uint16_t brakeRamp = ESPUI.addControl(Number, "Brake ramp speed A/s (0 = No ramp)", String(vcu->brakeRamp), ControlColor::Carrot, tabModes, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->brakeRamp = max(0.0f,sender->value.toFloat());});
+    uint16_t brakeRamp = ESPUI.addControl(Number, "Brake ramp speed A/s (0 = No ramp)", String(vcu->brakeRamp), ControlColor::Carrot, brakeregenNum, [vcu](Control *sender, int t){if(t==N_VALUE) vcu->brakeRamp = max(0.0f,sender->value.toFloat());});
     ESPUI.addControl(Min, "", "0", None, brakeRamp);
     ESPUI.addControl(Max, "", "250", None, brakeRamp);
 
     for(uint8_t m = 0;m< VCU::NUMDRIVESUBMODES;m++){
-        ESPUI.addControl(ControlType::Separator, (m == 1 ? "Master (special) drive modes" : "Normal drive modes"), "", ControlColor::None, tabModes);
+        ESPUI.addControl(ControlType::Separator, (m == 1 ? "Master drive modes (special)" : "Normal drive modes"), "", ControlColor::None, tabModes);
+        ControlColor modeColor = (m == 1 ? Carrot : Wetasphalt);
         for(uint8_t i = 0;i<VCU::NUMDRIVEMODES;i++){
-            drivemodeNames[m][i] = ("Drive mode: ") + String(i) + (m == 1 ? " (Master)" : " (Normal)"); // Save string static
-            ESPUI.addControl(ControlType::Separator, drivemodeNames[m][i].c_str(), "", ControlColor::None, tabModes);
-            drivemodeUi[m][i][0] = ESPUI.addControl(Number, "Max current A", String(vcu->driveModes[m][i].maxCurrent), Wetasphalt, tabModes, [vcu,m,i](Control *sender, int t){if(t==N_VALUE) vcu->driveModes[m][i].maxCurrent = sender->value.toFloat();});
-            drivemodeUi[m][i][1] = ESPUI.addControl(Number, "Max speed kmh", String(vcu->driveModes[m][i].maxSpeed), Wetasphalt, tabModes, [vcu,m,i](Control *sender, int t){if(t==N_VALUE) vcu->driveModes[m][i].maxSpeed = sender->value.toFloat();});
-            drivemodeUi[m][i][2] = ESPUI.addControl(Switcher, "Current throttle mode\n(Off = speed control)", (vcu->driveModes[m][i].currentMode ? "1" : "0"), Wetasphalt, tabModes, [vcu,m,i](Control *sender, int t){vcu->driveModes[m][i].currentMode = t == S_ACTIVE;});
-            drivemodeUi[m][i][3] = ESPUI.addControl(Switcher, "Override zerostart", (vcu->driveModes[m][i].zeroStart ? "1" : "0"), Wetasphalt, tabModes, [vcu,m,i](Control *sender, int t){vcu->driveModes[m][i].zeroStart = t == S_ACTIVE ;});
+            // One card per drive mode. Mode buttons on the display are 1-3
+            drivemodeNames[m][i] = String(m == 1 ? "Master mode " : "Mode ") + String(i + 1); // Save string static
+            drivemodeUi[m][i][0] = ESPUI.addControl(Number, (drivemodeNames[m][i] + ": Max current A").c_str(), String(vcu->driveModes[m][i].maxCurrent), modeColor, tabModes, [vcu,m,i](Control *sender, int t){if(t==N_VALUE) vcu->driveModes[m][i].maxCurrent = sender->value.toFloat();});
+            drivemodeUi[m][i][1] = ESPUI.addControl(Number, "Max speed kmh", String(vcu->driveModes[m][i].maxSpeed), modeColor, drivemodeUi[m][i][0], [vcu,m,i](Control *sender, int t){if(t==N_VALUE) vcu->driveModes[m][i].maxSpeed = sender->value.toFloat();});
+            drivemodeUi[m][i][2] = ESPUI.addControl(Switcher, "Current throttle mode\n(Off = speed control)", (vcu->driveModes[m][i].currentMode ? "1" : "0"), modeColor, drivemodeUi[m][i][0], [vcu,m,i](Control *sender, int t){vcu->driveModes[m][i].currentMode = t == S_ACTIVE;});
+            drivemodeUi[m][i][3] = ESPUI.addControl(Switcher, "Zero start\n(On = drive from standstill without kick)", (vcu->driveModes[m][i].zeroStart ? "1" : "0"), modeColor, drivemodeUi[m][i][0], [vcu,m,i](Control *sender, int t){vcu->driveModes[m][i].zeroStart = t == S_ACTIVE ;});
 
             ESPUI.addControl(Min, "", "0", None, drivemodeUi[m][i][0]);
 	        ESPUI.addControl(Max, "", "100", None, drivemodeUi[m][i][0]);

@@ -142,11 +142,21 @@ void VCU::task(void * pvParameters){
                 zerostart = false;
             }
             updateDriveMode(newControls,masterMode ? 1 : 0);
+
+            // Count fast mode button presses for the master mode gesture
+            uint32_t now = millis();
+            if(now - lastModePressMs > modePressMaxGapMs){
+                modePressCount = 0;
+            }
+            modePressCount++;
+            lastModePressMs = now;
         }
 
-        // If exiting pedestrian mode and no fingerprint unlock
-        if(newControls.brake && curControlState.specialmode && !newControls.specialmode){
-            if(!fingerprint || !fingerprint->getConnected()){
+        // Without fingerprint reader: 3 fast mode presses, then left indicator toggles master mode
+        if(!fingerprint || !fingerprint->getConnected()){
+            bool leftIndicatorEdge = (newControls.indicators & 0x01) && !(curControlState.indicators & 0x01);
+            if(leftIndicatorEdge && modePressCount == 3 && (millis() - lastModePressMs) < masterGestureWindowMs){
+                modePressCount = 0;
                 fpCb(1); // Force master finger
             }
         }

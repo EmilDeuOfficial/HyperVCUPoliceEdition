@@ -222,6 +222,12 @@ protected:
 
     bool zerostartWait = false;
 
+    // Master mode gesture without fingerprint reader: 3 fast mode presses, then left indicator
+    const uint32_t modePressMaxGapMs = 500;      // Max time between two mode presses
+    const uint32_t masterGestureWindowMs = 3000; // Max time from last mode press to left indicator
+    uint8_t modePressCount = 0;
+    uint32_t lastModePressMs = 0;
+
     const float speedLimBegin = 0.80;
     const float speedLimEnd = 0.95;
 
