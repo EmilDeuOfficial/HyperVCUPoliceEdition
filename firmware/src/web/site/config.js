@@ -483,15 +483,20 @@ function updateDash() {
 }
 
 function renderCardList(focus) {
-  const labels = Object.fromEntries(DASH_TILES);
+  const info = Object.fromEntries(DASH_TILES.map(([id, key, extras]) => [id, { key, extras }]));
   $('#cardList').replaceChildren(...dash.order.map((id, i) => {
     const li = document.createElement('li');
     const on = !dash.hidden.includes(id);
+    const { key, extras } = info[id];
     li.className = on ? '' : 'off';
-    li.innerHTML = `<span class="name">${t(labels[id])}</span>
+    let extra = '';
+    if (extras.sub) extra += `<label class="mini"><span class="switch"><input type="checkbox" data-extra="sub:${id}" ${dash.hideSub.includes(id) ? '' : 'checked'}><i></i></span>${t('cardDetails')}</label>`;
+    if (extras.bar) extra += `<label class="mini"><span class="switch"><input type="checkbox" data-extra="bar:${id}" ${dash.hideBar.includes(id) ? '' : 'checked'}><i></i></span>${t('cardBar')}</label>`;
+    li.innerHTML = `<span class="name">${t(key)}</span>
       <button type="button" class="move" data-move="${id}:-1" aria-label="${t('moveUp')}" title="${t('moveUp')}" ${i === 0 ? 'disabled' : ''}>${CHEVRON_UP}</button>
       <button type="button" class="move" data-move="${id}:1" aria-label="${t('moveDown')}" title="${t('moveDown')}" ${i === dash.order.length - 1 ? 'disabled' : ''}>${CHEVRON_DOWN}</button>
-      <span class="switch"><input type="checkbox" data-card="${id}" aria-label="${t(labels[id])}" ${on ? 'checked' : ''}><i></i></span>`;
+      <span class="switch"><input type="checkbox" data-card="${id}" aria-label="${t(key)}" ${on ? 'checked' : ''}><i></i></span>
+      ${extra ? `<div class="extras">${extra}</div>` : ''}`;
     return li;
   }));
   if (focus) {
@@ -508,6 +513,7 @@ function renderDash() {
   $$('#dialSize button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.size === dash.dial)));
   $('#dashCols').value = String(dash.cols);
   $('#dashTurn').checked = dash.turn;
+  $('#dashTicks').checked = dash.ticks;
 }
 
 function buildColsSelect() {
@@ -527,6 +533,7 @@ function initDash() {
   $$('#dialSize button').forEach(b => b.addEventListener('click', () => { dash.dial = b.dataset.size; updateDash(); }));
   sel.addEventListener('change', () => { dash.cols = Number(sel.value); updateDash(); });
   $('#dashTurn').addEventListener('change', e => { dash.turn = e.target.checked; updateDash(); });
+  $('#dashTicks').addEventListener('change', e => { dash.ticks = e.target.checked; updateDash(); });
   $('#dashReset').addEventListener('click', () => { dash = dashDefault(); updateDash(); renderCardList(); });
   $('#cardList').addEventListener('click', e => {
     const btn = e.target.closest('[data-move]');
@@ -540,6 +547,14 @@ function initDash() {
     renderCardList(btn.dataset.move);
   });
   $('#cardList').addEventListener('change', e => {
+    const ex = e.target.closest('[data-extra]');
+    if (ex) {
+      const [kind, id] = ex.dataset.extra.split(':');
+      const list = kind === 'sub' ? 'hideSub' : 'hideBar';
+      dash[list] = ex.checked ? dash[list].filter(x => x !== id) : [...dash[list], id];
+      saveDash(dash);
+      return;
+    }
     const cb = e.target.closest('[data-card]');
     if (!cb) return;
     dash.hidden = cb.checked ? dash.hidden.filter(id => id !== cb.dataset.card) : [...dash.hidden, cb.dataset.card];

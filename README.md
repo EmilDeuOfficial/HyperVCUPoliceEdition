@@ -2,7 +2,7 @@
 
 A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmware that drives a VESC motor controller and keeps the original display and controls.
 
-![Version](https://img.shields.io/badge/version-v1.1-brightgreen)
+![Version](https://img.shields.io/badge/version-v1.2-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-ESP32--S3-blue)
 ![Framework](https://img.shields.io/badge/framework-PlatformIO%20%2B%20Arduino-lightgrey)
 ![Scooter](https://img.shields.io/badge/scooter-Joyor%20T6E-orange)
@@ -27,7 +27,7 @@ A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmwa
 - **Own Profiles** - Rename modes, add up to 6 own profiles and start them with freely built shortcuts (mode button, indicators, light, brake, walk, full throttle in any order)
 - **6 Languages** - English, Deutsch, Español, Français, Русский, 中文
 - **Custom Theme** - Accent, limit, background, card and text colors, with presets
-- **Dashboard Layout** - Show or hide and reorder cards, speedometer size, columns, km/h or mph
+- **Dashboard Layout** - Show or hide and reorder cards, speedometer size, columns, speed scale marks on or off, km/h or mph
 - **Firmware Updates** - USB and OTA
 
 ---
@@ -100,7 +100,9 @@ Open `http://10.13.37.1/dash.html` (or the **Open dashboard** button in the sett
 
 The range is the BMS energy left divided by the average consumption of the last few kilometers.
 
-The indicators sit under the speed. Under **Dashboard** in the settings you can switch every card on or off, change their order, pick the number of columns and the size of the speedometer, and hide the indicators. **System > Appearance** switches between km/h and mph. These display settings are stored in the browser of the device.
+The speedometer has scale marks with numbers (in km/h or mph, matched to the max speed of the running profile) that make the arc easier to read. They can be switched off.
+
+The indicators sit under the speed. Under **Dashboard** in the settings you can switch every card on or off, hide its extra info line (for example the Wh left under the range) or its bar, change their order, pick the number of columns and the size of the speedometer, and hide the indicators. **System > Appearance** switches between km/h and mph. These display settings are stored in the browser of the device.
 
 ### Try the Web Interface on a PC
 
@@ -324,17 +326,24 @@ Scheme `MAJOR.MINOR`:
 | MAJOR | Incompatible change, for example a settings layout that has to be configured again |
 | MINOR | Every other release: new features and bug fixes |
 
-The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.1`, build `ab543e8`, `2026-11-02`). A revision ending in `-dirty` means the build contained uncommitted changes.
+The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.2`, build `ab543e8`, `2026-11-03`). A revision ending in `-dirty` means the build contained uncommitted changes.
 
 To release:
 
 1. Change `VERSION_MAJOR` and `VERSION_MINOR` in `version.h`
 2. Add an entry to the changelog below
-3. Commit and tag it: `git tag v1.2`
+3. Commit and tag it: `git tag v1.3`
 
 ---
 
 ## Changelog
+
+### v1.2
+- Speedometer: scale marks with numbers inside the bar (km/h or mph, matched to the max speed of the running profile), can be switched off in the settings
+- Speedometer: the tip of the bar is exactly at the speed on the scale and the bar follows the speed smoothly. The data is fetched every 0.25 s
+- Marks under the colored bar get a soft shade of its color, round ends on all marks
+- Indicator arrows with rounded corners
+- Cards: the extra info line and the bar can be hidden per card. Battery and throttle bars are round and use the accent color
 
 ### v1.1
 - Rename every drive mode, the name shows on the dashboard

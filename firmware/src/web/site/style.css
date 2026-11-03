@@ -300,6 +300,10 @@ details.adv[open] summary { color: var(--text); }
 .card-list li { display: flex; align-items: center; gap: .4rem; padding: .35rem 0; border-top: 1px solid var(--line); }
 .card-list li:first-child { border-top: 0; }
 .card-list .name { flex: 1; min-width: 0; }
+.card-list li { flex-wrap: wrap; }
+.card-list .extras { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; padding: .1rem 0 .3rem; color: var(--mute); font-size: .9rem; }
+.card-list .mini { display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; }
+.card-list .mini .switch { transform: scale(.8); transform-origin: left center; margin-right: -.4rem; }
 .card-list li.off .name { color: var(--mute); }
 .card-list .move {
   appearance: none; display: inline-flex; align-items: center; justify-content: center;
@@ -438,7 +442,7 @@ html:has(body.dash) { overflow: hidden; }
 .dash-top .tool:hover { color: var(--text); text-decoration: none; }
 
 .turn { display: flex; gap: .4rem; }
-.turn svg { width: 2rem; height: 2rem; fill: var(--amber); opacity: .12; }
+.turn svg { width: 2rem; height: 2rem; fill: var(--amber); stroke: var(--amber); stroke-width: 2.6; stroke-linejoin: round; opacity: .12; }
 .turn svg.on { opacity: 1; animation: blink .66s steps(1) infinite; }
 @keyframes blink { 50% { opacity: .15; } }
 
@@ -474,8 +478,14 @@ html:has(body.dash) { overflow: hidden; }
   color: var(--accent);
   stroke: currentColor;
   filter: drop-shadow(0 0 4px currentColor);
-  transition: stroke-dasharray .35s ease-out, opacity .2s;
+  transition: opacity .2s;
 }
+.ticks line { stroke-width: 1.4; stroke-linecap: round; }
+.ticks line.major { stroke-width: 1.9; }
+.ticks .empty line { stroke: color-mix(in srgb, var(--track), var(--text) 26%); }
+/* Under the colored part of the bar the marks become a soft, lighter shade of its color */
+.ticks .covered line { stroke: color-mix(in srgb, var(--fillc, var(--accent)) 45%, #fff); stroke-opacity: .6; }
+.ticks text { fill: var(--mute); font: 600 8px var(--display); text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
 .dial-center {
   position: absolute;
   inset: 0;
@@ -536,10 +546,11 @@ html:has(body.dash) { overflow: hidden; }
 .tile.warn .val { color: var(--amber); }
 .tile.crit { border-color: var(--red); background: color-mix(in srgb, var(--red), var(--panel) 85%); }
 .tile.crit .val { color: var(--red); }
-.tile .meter { width: 80%; height: max(4px, 5cqh); border-radius: 3px; background: var(--track); margin-top: 4cqh; overflow: hidden; }
-.tile .meter b { display: block; height: 100%; width: 0; background: var(--green); transition: width .4s, background .3s; }
-#tThr .meter b { background: var(--accent); }
-.tile.low .meter b { background: var(--amber); }
+.tile .meter { width: 80%; height: max(6px, 7cqh); border-radius: 999px; background: var(--track); margin-top: 4cqh; overflow: hidden; }
+.tile .meter b { display: block; height: 100%; width: 0; min-width: 0; border-radius: 999px; background: var(--accent); transition: width .4s, background .3s; }
+.tile.no-sub .sub { display: none !important; }
+.tile.no-bar .meter { display: none; }
+.tile.low .meter b { background: var(--amber); } /* warning colors only for a low battery */
 .tile.crit .meter b { background: var(--red); }
 
 .offline {

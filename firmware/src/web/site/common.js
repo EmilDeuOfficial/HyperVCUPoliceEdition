@@ -116,14 +116,16 @@ else applyUnitLabels();
 /* ---------- Dashboard layout ----------
    Which cards the dashboard shows, in which order, and how large the speedometer is. Stored per browser. */
 
+/* [id, name key, extras]: sub is the small line under the value, bar is the progress bar */
 const DASH_TILES = [
-  ['tBat', 'dBattery'], ['tRange', 'dRange'], ['tPower', 'dPower'], ['tCons', 'dConsumption'],
-  ['tVolt', 'dVoltage'], ['tPhase', 'dPhase'], ['tMot', 'dMotor'], ['tFet', 'dController'],
-  ['tPack', 'dPackTemp'], ['tThr', 'dThrottle'], ['tCells', 'dCells'], ['tTop', 'dTop'],
+  ['tBat', 'dBattery', { sub: true, bar: true }], ['tRange', 'dRange', { sub: true }], ['tPower', 'dPower', { sub: true }],
+  ['tCons', 'dConsumption', { sub: true }], ['tVolt', 'dVoltage', {}], ['tPhase', 'dPhase', {}],
+  ['tMot', 'dMotor', { sub: true }], ['tFet', 'dController', { sub: true }], ['tPack', 'dPackTemp', {}],
+  ['tThr', 'dThrottle', { bar: true }], ['tCells', 'dCells', { sub: true }], ['tTop', 'dTop', {}],
 ];
 
 function dashDefault() {
-  return { order: DASH_TILES.map(x => x[0]), hidden: [], dial: 'm', cols: 0, turn: true };
+  return { order: DASH_TILES.map(x => x[0]), hidden: [], hideSub: [], hideBar: [], dial: 'm', cols: 0, turn: true, ticks: true };
 }
 
 function loadDash() {
@@ -132,9 +134,12 @@ function loadDash() {
     const s = JSON.parse(lsGet('dash') || '{}');
     if (Array.isArray(s.order)) d.order = [...new Set([...s.order.filter(id => d.order.includes(id)), ...d.order])];
     if (Array.isArray(s.hidden)) d.hidden = s.hidden.filter(id => d.order.includes(id));
+    if (Array.isArray(s.hideSub)) d.hideSub = s.hideSub.filter(id => d.order.includes(id));
+    if (Array.isArray(s.hideBar)) d.hideBar = s.hideBar.filter(id => d.order.includes(id));
     if (['s', 'm', 'l'].includes(s.dial)) d.dial = s.dial;
     if ([0, 2, 3, 4].includes(s.cols)) d.cols = s.cols;
     if (typeof s.turn === 'boolean') d.turn = s.turn;
+    if (typeof s.ticks === 'boolean') d.ticks = s.ticks;
   } catch (e) { /* use the default layout */ }
   return d;
 }
@@ -231,7 +236,7 @@ function demoState() {
 function demoApi(path, data) {
   return new Promise((resolve, reject) => setTimeout(() => {
     if (path === '/api/state') return resolve(demoState());
-    if (path === '/api/info') return resolve({ version: '1.1', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
+    if (path === '/api/info') return resolve({ version: '1.2', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
     if (path === '/api/config') {
       if (data) {
         for (const [k, v] of Object.entries(data)) {

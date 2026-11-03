@@ -3,15 +3,21 @@
 
 const SWEEP = 270;       // Degrees covered by the ring. The gap sits at the bottom.
 const START_ANGLE = 135; // Bottom left, measured clockwise from the positive x axis
-const POLL_MS = 400;
+const POLL_MS = 250;
 const FALLBACK_MAX_KMH = 25;
 const NS = 'http://www.w3.org/2000/svg';
 
-/* One continuous arc as the track and one on top of it as the value. */
+/* One continuous arc as the track and one on top of it as the value.
+   The round ends stick out half a bar width. The path is shortened by that much so the visible ends are exactly at the
+   start and the end of the scale. */
+const BAR_R = 88;
+const BAR_HALF = 6;
+const CAP_DEG = BAR_HALF / BAR_R * 180 / Math.PI;
+
 function arcPath() {
-  const r = 88;
-  const a0 = START_ANGLE * Math.PI / 180;
-  const a1 = (START_ANGLE + SWEEP) * Math.PI / 180;
+  const r = BAR_R;
+  const a0 = (START_ANGLE + CAP_DEG) * Math.PI / 180;
+  const a1 = (START_ANGLE + SWEEP - CAP_DEG) * Math.PI / 180;
   return `M ${100 + r * Math.cos(a0)} ${100 + r * Math.sin(a0)} A ${r} ${r} 0 1 1 ${100 + r * Math.cos(a1)} ${100 + r * Math.sin(a1)}`;
 }
 
@@ -24,7 +30,64 @@ const fill = document.createElementNS(NS, 'path');
 fill.setAttribute('d', arcPath());
 fill.setAttribute('pathLength', '100');
 fill.setAttribute('class', 'arc-fill');
-ring.append(track, fill);
+const ticksG = document.createElementNS(NS, 'g');
+ticksG.setAttribute('class', 'ticks');
+
+/* Every mark is drawn twice: in gray where the bar is empty and in a soft shade where the colored bar covers it.
+   Two masks with the shape of the colored bar cut each version to its part, so a mark under the round tip is split exactly. */
+const defs = document.createElementNS(NS, 'defs');
+defs.innerHTML = `
+  <mask id="maskCovered" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+    <path class="mask-arc" d="${arcPath()}" pathLength="100" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+  </mask>
+  <mask id="maskEmpty" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+    <rect width="200" height="200" fill="#fff"/>
+    <path class="mask-arc" d="${arcPath()}" pathLength="100" fill="none" stroke="#000" stroke-width="12" stroke-linecap="round"/>
+  </mask>`;
+const maskArcs = [...defs.querySelectorAll('.mask-arc')];
+const marksEmpty = document.createElementNS(NS, 'g');
+marksEmpty.setAttribute('class', 'empty');
+marksEmpty.setAttribute('mask', 'url(#maskEmpty)');
+const marksCovered = document.createElementNS(NS, 'g');
+marksCovered.setAttribute('class', 'covered');
+marksCovered.setAttribute('mask', 'url(#maskCovered)');
+const labelsG = document.createElementNS(NS, 'g');
+labelsG.setAttribute('class', 'labels');
+ticksG.append(marksEmpty, marksCovered, labelsG);
+ring.append(defs, track, fill, ticksG); /* the marks are drawn over the bar */
+
+/* Scale marks inside the bar, in the unit of the display (km/h or mph). The long marks (with a number) are a round number apart.
+   Marks under the colored part of the bar get a darker shade of its color. */
+const TICK_STEPS = [1, 2, 5, 10, 20, 50, 100];
+const TICK_SUBS = { 1: 1, 2: 2, 5: 5, 10: 5, 20: 4, 50: 5, 100: 5 }; /* small marks between two labelled ones */
+let tickKey = '';
+
+function drawTicks(maxShown) {
+  const key = maxShown.toFixed(1) + units;
+  if (key === tickKey) return;
+  tickKey = key;
+  const step = TICK_STEPS.find(s => maxShown / s <= 8) || 100;
+  const small = step / TICK_SUBS[step];
+  const count = Math.floor(maxShown / small + 1e-6);
+  const lines = [];
+  const labels = [];
+  for (let i = 0; i <= count; i++) {
+    const value = i * small;
+    const major = Math.abs(value / step - Math.round(value / step)) < 1e-6;
+    const angle = (START_ANGLE + SWEEP * Math.min(1, value / maxShown)) * Math.PI / 180;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    /* The bar covers radius 82 to 94. The marks stay inside it. */
+    const r1 = major ? 84.6 : 86.8, r2 = major ? 91.4 : 89.2; /* shortened by the round ends */
+    if (value > 0 && value < maxShown - 1e-6) {
+      lines.push(`<line class="${major ? 'major' : ''}" x1="${(100 + r1 * cos).toFixed(2)}" y1="${(100 + r1 * sin).toFixed(2)}" x2="${(100 + r2 * cos).toFixed(2)}" y2="${(100 + r2 * sin).toFixed(2)}"/>`);
+    }
+    if (major) labels.push(`<text x="${(100 + 72 * cos).toFixed(2)}" y="${(100 + 72 * sin).toFixed(2)}">${Math.round(value)}</text>`);
+  }
+  marksEmpty.innerHTML = lines.join('');
+  marksCovered.innerHTML = lines.join('');
+  labelsG.innerHTML = labels.join('');
+}
+
 
 /* Applies the layout chosen in the settings: card order and visibility, columns, speedometer size, indicators. */
 const DIAL_P = { s: '.8fr', m: '1.15fr', l: '1.8fr' };
@@ -39,6 +102,8 @@ function applyLayout() {
     const hide = d.hidden.includes(id);
     el.hidden = hide;
     el.style.order = i;
+    el.classList.toggle('no-sub', d.hideSub.includes(id));
+    el.classList.toggle('no-bar', d.hideBar.includes(id));
     if (!hide) visible++;
   });
   const colsP = d.cols || (visible <= 4 ? 2 : 3);
@@ -53,9 +118,44 @@ function applyLayout() {
   main.style.setProperty('--dial-p', DIAL_P[d.dial]);
   main.style.setProperty('--dial-l', DIAL_L[d.dial]);
   $('.turn').hidden = !d.turn;
+  ticksG.style.display = d.ticks ? '' : 'none';
 }
 
 window.addEventListener('storage', e => { if (e.key === 'dash') applyLayout(); });
+
+/* The arc follows the speed smoothly: every frame it moves a part of the way to the latest value.
+   The tip of the arc is exactly at the speed on the scale (not half a bar width further, as the round end would show it). */
+let targetPct = 0;
+let shownPct = 0;
+let lastFrame = 0;
+const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function paintArc(pct) {
+  const tipDeg = SWEEP * pct / 100;
+  const dashDeg = tipDeg - 2 * CAP_DEG; /* the path starts CAP_DEG after the scale start and the round end adds CAP_DEG beyond the dash */
+  const dashPct = Math.max(0, Math.min(100, 100 * dashDeg / (SWEEP - 2 * CAP_DEG)));
+  fill.style.strokeDasharray = `${dashPct.toFixed(3)} 200`;
+  fill.style.opacity = tipDeg < 0.6 ? 0 : 1;
+  /* The arc shifts from the accent color to the limit color as the speed approaches the limit */
+  const share = Math.round(pct);
+  const mix = `color-mix(in srgb, var(--accent) ${100 - share}%, var(--limit) ${share}%)`;
+  fill.style.color = mix;
+  ticksG.style.setProperty('--fillc', mix);
+  /* The masks follow the colored bar, so every mark is split exactly where the bar ends */
+  for (const m of maskArcs) {
+    m.style.strokeDasharray = `${dashPct.toFixed(3)} 200`;
+    m.style.visibility = tipDeg < 0.6 ? 'hidden' : 'visible';
+  }
+}
+
+function frame(ts) {
+  const dt = Math.min(100, ts - (lastFrame || ts));
+  lastFrame = ts;
+  const diff = targetPct - shownPct;
+  shownPct = (reduceMotion || Math.abs(diff) < 0.02) ? targetPct : shownPct + diff * (1 - Math.exp(-dt / 80));
+  paintArc(shownPct);
+  requestAnimationFrame(frame);
+}
 
 let failures = 0;
 let lastState = null;
@@ -75,13 +175,10 @@ function render(s) {
   lastState = s;
   const maxKmh = s.maxKmh > 0 ? s.maxKmh : FALLBACK_MAX_KMH;
   setText('kmh', String(Math.round(toSpeed(s.kmh))));
-  const pct = Math.max(0, Math.min(100, (s.kmh / maxKmh) * 100));
-  fill.style.strokeDasharray = `${pct} 200`;
-  fill.style.opacity = pct < 0.4 ? 0 : 1;
-  /* The arc shifts from the accent color to the limit color as the speed approaches the limit */
-  fill.style.color = `color-mix(in srgb, var(--accent) ${100 - Math.round(pct)}%, var(--limit) ${Math.round(pct)}%)`;
+  targetPct = Math.max(0, Math.min(100, (s.kmh / maxKmh) * 100));
   setText('barMax', t('dMax', { n: Math.round(toSpeed(maxKmh)) + ' ' + speedUnit() }));
   topKmh = Math.max(topKmh, s.kmh);
+  drawTicks(toSpeed(maxKmh));
 
   const mode = $('#mode');
   /* The name of the running profile. Own names win over the default names. */
@@ -193,3 +290,4 @@ if (!document.documentElement.requestFullscreen) {
 applyLayout();
 keepAwake();
 tick();
+requestAnimationFrame(frame);
