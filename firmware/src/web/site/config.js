@@ -222,6 +222,7 @@ function setDirty(d) {
   const s = $('#saveState');
   s.textContent = t(d ? 'unsavedState' : 'savedState');
   s.classList.toggle('dirty', d);
+  document.body.classList.toggle('dirty', d); /* the save bar only shows while there is something to save */
 }
 
 /* Keeps the local copy of the mode settings in sync with what was sent to the VCU. */

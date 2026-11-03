@@ -97,7 +97,8 @@ button, input, select { font: inherit; color: inherit; }
    Settings app
    ====================================================== */
 
-.app { max-width: 960px; margin: 0 auto; padding: 0 1rem 6rem; }
+.app { max-width: 960px; margin: 0 auto; padding: 0 1rem 2rem; }
+body.dirty .app { padding-bottom: 6rem; }
 
 .app-head {
   display: flex;
@@ -348,6 +349,9 @@ details.adv[open] summary { color: var(--text); }
 .preset .dots i:first-child { margin-left: 0; }
 
 .savebar {
+  transform: translateY(110%);
+  visibility: hidden;
+  transition: transform .2s, visibility 0s .2s;
   position: fixed;
   left: 0; right: 0; bottom: 0;
   background: color-mix(in srgb, var(--ink) 94%, transparent);
@@ -360,12 +364,13 @@ details.adv[open] summary { color: var(--text); }
   gap: 1rem;
   z-index: 10;
 }
+body.dirty .savebar { transform: none; visibility: visible; transition: transform .2s; }
 .savebar .state { color: var(--mute); font-size: .92rem; }
 .savebar .state.dirty { color: var(--amber); }
 
 .toast {
   position: fixed;
-  left: 50%; bottom: 5.2rem;
+  left: 50%; bottom: calc(1.2rem + env(safe-area-inset-bottom));
   transform: translate(-50%, 20px);
   background: var(--panel-hi);
   border: 1px solid var(--line);
@@ -378,6 +383,7 @@ details.adv[open] summary { color: var(--text); }
   max-width: calc(100vw - 2rem);
   text-align: center;
 }
+body.dirty .toast { bottom: 5.2rem; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { border-color: var(--red); color: color-mix(in srgb, var(--red), var(--text) 45%); }
 
@@ -406,6 +412,14 @@ html:has(body.dash) { overflow: hidden; }
 }
 .dash-top .mode-chip { font: 700 1.1rem var(--display); background: var(--accent); border-color: var(--accent); color: #fff; padding: .15rem .9rem; }
 .dash-top .mode-chip.master { background: var(--amber); border-color: var(--amber); color: #1a1200; }
+/* Center the text of the chips by its capital letters. A normal line box also holds the space for descenders, so the text would sit too high. */
+@supports (text-box: trim-both cap alphabetic) {
+  .dash-top .chip { display: inline-block; text-box: trim-both cap alphabetic; padding-block: .4rem; } /* a block container, trimming does not apply to flex containers */
+  .dash-top .mode-chip { padding-block: .42rem; }
+}
+@supports not (text-box: trim-both cap alphabetic) {
+  .dash-top .mode-chip { padding-block: calc(.15rem + .09em) calc(.15rem - .09em); }
+}
 .dash-top .spacer { flex: 1; }
 .dash-top .tool {
   appearance: none;
@@ -560,5 +574,5 @@ body.dash.is-offline .dash-main { opacity: .35; }
 
 @media (prefers-reduced-motion: reduce) {
   .turn svg.on { animation: none; }
-  .arc-fill, .tile .meter b, .toast { transition: none; }
+  .arc-fill, .tile .meter b, .toast, .savebar { transition: none; }
 }
