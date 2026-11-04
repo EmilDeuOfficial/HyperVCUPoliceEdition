@@ -6,7 +6,12 @@
   <meta name="theme-color" content="#0a0f1d">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Hyper VCU">
   <title>Hyper VCU Dashboard</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
   <script src="common.js"></script>
   <script src="i18n.js"></script>
@@ -26,6 +31,8 @@
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
     </button>
   </header>
+
+  <div class="warns" id="warns" hidden aria-live="polite"></div>
 
   <main class="dash-main">
     <section class="speed" aria-label="Speed" data-i18n-aria="dSpeed">
@@ -92,7 +99,7 @@
         <div class="val"><span id="thr">-</span><small>%</small></div>
         <div class="meter"><b id="thrBar"></b></div>
       </div>
-      <div class="tile" id="tCells">
+      <div class="tile press" id="tCells" data-sheet="sheetCells" role="button" tabindex="0">
         <div class="label" data-i18n="dCells"></div>
         <div class="val"><span id="cellSpread">-</span><small>mV</small></div>
         <div class="sub" id="cellRange">-</div>
@@ -101,8 +108,48 @@
         <div class="label" data-i18n="dTop"></div>
         <div class="val"><span id="top">-</span><small data-unit="speed">km/h</small></div>
       </div>
+      <div class="tile press" id="tTrip" data-sheet="sheetTrip" role="button" tabindex="0">
+        <div class="label" data-i18n="dTrip"></div>
+        <div class="val"><span id="tripKm">-</span><small data-unit="dist">km</small></div>
+        <div class="sub" id="tripSub">-</div>
+      </div>
+      <div class="tile" id="tOdo">
+        <div class="label" data-i18n="dOdo"></div>
+        <div class="val"><span id="odo">-</span><small data-unit="dist">km</small></div>
+      </div>
     </section>
   </main>
+
+  <!-- Details that open when a card is tapped -->
+  <div class="sheet" id="sheetCells" hidden role="dialog" aria-modal="true" aria-labelledby="cellsTitle">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2 id="cellsTitle" data-i18n="cellsTitle">Battery cells</h2>
+        <button class="tool" type="button" data-close aria-label="Close" data-i18n-aria="close">&times;</button>
+      </div>
+      <p class="sheet-sum" id="cellSum">-</p>
+      <div class="cellbars" id="cellBars"></div>
+    </div>
+  </div>
+
+  <div class="sheet" id="sheetTrip" hidden role="dialog" aria-modal="true" aria-labelledby="tripTitle">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2 id="tripTitle" data-i18n="tripTitle">Trip</h2>
+        <button class="tool" type="button" data-close aria-label="Close" data-i18n-aria="close">&times;</button>
+      </div>
+      <dl class="kv">
+        <dt data-i18n="tripDistance">Distance</dt><dd id="tr-dist">-</dd>
+        <dt data-i18n="tripTime">Riding time</dt><dd id="tr-time">-</dd>
+        <dt data-i18n="tripAvg">Average speed</dt><dd id="tr-avg">-</dd>
+        <dt data-i18n="tripMax">Top speed</dt><dd id="tr-max">-</dd>
+        <dt data-i18n="tripEnergy">Energy used</dt><dd id="tr-wh">-</dd>
+        <dt data-i18n="consumption">Consumption</dt><dd id="tr-cons">-</dd>
+        <dt data-i18n="dOdo">Odometer</dt><dd id="tr-odo">-</dd>
+      </dl>
+      <div class="btn-row"><button class="btn danger" type="button" id="tripReset" data-i18n="tripReset">Reset trip</button></div>
+    </div>
+  </div>
 
 <script src="dash.js"></script>
 </body>

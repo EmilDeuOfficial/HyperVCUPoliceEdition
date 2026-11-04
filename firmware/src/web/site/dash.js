@@ -244,13 +244,171 @@ function render(s) {
   }
 
   setText('top', fmt(toSpeed(topKmh), 0));
+
+  const trip = tripInfo(s);
+  setText('tripKm', fmt(trip.dist, trip.dist < 10 ? 2 : 1));
+  setText('tripSub', `${trip.time} · ${t('tripAvgShort', { n: fmt(trip.avg, 0) + ' ' + speedUnit() })}`);
+  setText('odo', fmt(trip.odo, trip.odo < 1000 ? 1 : 0));
+
+  renderWarnings(s);
+  if (!$('#sheetCells').hidden) renderCellsSheet(s);
+  if (!$('#sheetTrip').hidden) renderTripSheet(trip);
 }
+
+/* ---------- Warnings ---------- */
+
+let warnCfg = loadWarn();
+window.addEventListener('storage', e => { if (e.key === 'warn') warnCfg = loadWarn(); });
+
+const acked = new Set();    /* dismissed by a tap, until the warning goes away */
+const signalled = new Set(); /* warnings that already vibrated or beeped */
+let warnHtml = '';
+let audio = null;
+
+function unlockAudio() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+  } catch (err) { /* no sound available */ }
+}
+document.addEventListener('pointerdown', unlockAudio, { passive: true });
+
+function beep(times) {
+  if (!audio || audio.state !== 'running') return; /* the browser allows sound only after a tap on the page */
+  for (let i = 0; i < times; i++) {
+    const start = audio.currentTime + i * 0.28;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(start);
+    osc.stop(start + 0.2);
+  }
+}
+
+function signal(fresh) {
+  const crit = fresh.some(w => w.level === 'crit');
+  const tapped = !navigator.userActivation || navigator.userActivation.hasBeenActive; /* the browser blocks vibration before the first tap */
+  if (warnCfg.vib && navigator.vibrate && tapped) navigator.vibrate(crit ? [300, 120, 300, 120, 300] : [200]);
+  if (warnCfg.snd) beep(crit ? 3 : 2);
+}
+
+function renderWarnings(s) {
+  const list = evalWarnings(s, warnCfg);
+  const active = new Set(list.map(w => w.id));
+  for (const id of [...acked]) if (!active.has(id)) acked.delete(id);
+  for (const id of [...signalled]) if (!active.has(id)) signalled.delete(id);
+  const shown = list.filter(w => !acked.has(w.id));
+  const fresh = shown.filter(w => !signalled.has(w.id));
+  if (fresh.length) {
+    fresh.forEach(w => signalled.add(w.id));
+    signal(fresh);
+  }
+  const html = shown.map(w => `<button type="button" class="warn-pill ${w.level}" data-warn="${w.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.2"/></svg>${esc(w.text)}</button>`).join('');
+  if (html !== warnHtml) {
+    warnHtml = html;
+    $('#warns').innerHTML = html;
+  }
+  $('#warns').hidden = shown.length === 0;
+}
+
+$('#warns').addEventListener('click', e => {
+  const pill = e.target.closest('[data-warn]');
+  if (!pill) return;
+  acked.add(pill.dataset.warn);
+  if (lastState) renderWarnings(lastState);
+});
+
+/* ---------- Detail sheets ---------- */
+
+function renderCellsSheet(s) {
+  const cells = s.bms && s.cells ? s.cells : [];
+  $('#cellBars').innerHTML = cellBarsHtml(cells);
+  if (cells.length < 2) {
+    setText('cellSum', t('dNoBattery'));
+    return;
+  }
+  const lo = Math.min(...cells), hi = Math.max(...cells);
+  const avg = cells.reduce((a, b) => a + b, 0) / cells.length;
+  setText('cellSum', t('cellsSummary', { d: fmt((hi - lo) * 1000, 0), a: lo.toFixed(3), b: hi.toFixed(3), c: avg.toFixed(3) }));
+}
+
+function renderTripSheet(trip) {
+  setText('tr-dist', fmt(trip.dist, 2) + ' ' + distUnit());
+  setText('tr-time', trip.time);
+  setText('tr-avg', fmt(trip.avg, 1) + ' ' + speedUnit());
+  setText('tr-max', fmt(trip.max, 1) + ' ' + speedUnit());
+  setText('tr-wh', fmt(trip.wh, 0) + ' Wh');
+  setText('tr-cons', trip.cons === null ? '-' : fmt(trip.cons, 1) + ' ' + consUnit());
+  setText('tr-odo', fmt(trip.odo, 1) + ' ' + distUnit());
+}
+
+let sheetOpener = null;
+
+function openSheet(id, opener) {
+  sheetOpener = opener || null;
+  $('#' + id).hidden = false;
+  if (lastState) render(lastState);
+  $('[data-close]', $('#' + id)).focus();
+}
+
+function closeSheets() {
+  $$('.sheet').forEach(sh => { sh.hidden = true; });
+  resetTripButton();
+  if (sheetOpener) sheetOpener.focus();
+  sheetOpener = null;
+}
+
+document.addEventListener('click', e => {
+  const tile = e.target.closest('[data-sheet]');
+  if (tile) { openSheet(tile.dataset.sheet, tile); return; }
+  if (e.target.closest('[data-close]') || e.target.classList.contains('sheet')) closeSheets();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeSheets();
+  const tile = e.target.closest && e.target.closest('[data-sheet]');
+  if (tile && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    openSheet(tile.dataset.sheet, tile);
+  }
+});
+
+/* Reset trip: the first tap arms the button, the second one resets. */
+let resetTimer = 0;
+function resetTripButton() {
+  clearTimeout(resetTimer);
+  resetTimer = 0;
+  const b = $('#tripReset');
+  b.classList.remove('armed');
+  b.textContent = t('tripReset');
+}
+
+$('#tripReset').addEventListener('click', async () => {
+  if (!resetTimer) {
+    $('#tripReset').classList.add('armed');
+    $('#tripReset').textContent = t('tripResetConfirm');
+    resetTimer = setTimeout(resetTripButton, 3000);
+    return;
+  }
+  resetTripButton();
+  try {
+    await api('/api/trip/reset', {});
+    toast(t('tripResetDone'));
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+});
 
 function setOnline(ok) {
   failures = ok ? 0 : failures + 1;
   const offline = failures >= 3;
   $('#offline').hidden = !offline;
   document.body.classList.toggle('is-offline', offline);
+  if (offline) $('#warns').hidden = true; /* the values are out of date */
 }
 
 async function tick() {

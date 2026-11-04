@@ -2,7 +2,7 @@
 
 A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmware that drives a VESC motor controller and keeps the original display and controls.
 
-![Version](https://img.shields.io/badge/version-v1.2-brightgreen)
+![Version](https://img.shields.io/badge/version-v1.3-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-ESP32--S3-blue)
 ![Framework](https://img.shields.io/badge/framework-PlatformIO%20%2B%20Arduino-lightgrey)
 ![Scooter](https://img.shields.io/badge/scooter-Joyor%20T6E-orange)
@@ -22,7 +22,16 @@ A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmwa
 - **VESC Control** - Current, brake and speed control via UART, limits read directly from the VESC config
 - **Battery Level** - Reads charge level from the original JBD BMS via BLE
 - **Web Interface** - Settings app in plain HTML/CSS/JS over WiFi, connects to an existing AP or falls back to a standalone AP (password and hidden SSID supported)
-- **Phone Dashboard** - Round speedometer plus 12 compact tiles (battery, range, power, consumption, voltage, temperatures and more) in portrait and landscape
+- **Phone Dashboard** - Round speedometer plus 14 compact tiles (battery, range, power, consumption, voltage, temperatures, trip and more) in portrait and landscape
+- **Trip and Odometer** - Distance, riding time, average and top speed and energy of the current trip, plus a total distance. Stored in flash while the scooter stands
+- **Warnings** - Dashboard warnings for motor, controller and battery temperature, low charge or range, battery cell imbalance and controller faults, with your own limits, vibration and beep (no speed warning)
+- **Cell Voltages** - Every battery cell as a bar with the lowest and highest cell marked
+- **Backup** - Export and import all settings of the VCU and of the app as one file
+- **Throttle Curve and Ramp** - Per mode: how the throttle lever turns into power (soft to sharp) and how fast the power builds up
+- **Theft Alarm** - While locked, the lights flash when the wheel turns, and an open dashboard warns the phone. Sensitivity and duration are adjustable
+- **Diagnosis** - Health check, system data, VESC fault names and an event log with a report you can copy
+- **Update Check** - Shows when a newer release is on GitHub
+- **Home Screen App** - Manifest and icons so the dashboard opens full screen from the home screen
 - **Stock Button** - One click sets a drive mode to the behavior of the original T6E controller
 - **Own Profiles** - Rename modes, add up to 6 own profiles and start them with freely built shortcuts (mode button, indicators, light, brake, walk, full throttle in any order)
 - **6 Languages** - English, Deutsch, Español, Français, Русский, 中文
@@ -104,9 +113,55 @@ The speedometer has scale marks with numbers (in km/h or mph, matched to the max
 
 The indicators sit under the speed. Under **Dashboard** in the settings you can switch every card on or off, hide its extra info line (for example the Wh left under the range) or its bar, change their order, pick the number of columns and the size of the speedometer, and hide the indicators. **System > Appearance** switches between km/h and mph. These display settings are stored in the browser of the device.
 
+### Trip, Warnings and Cells
+
+**Trip:** The trip counts distance, riding time, net energy (regeneration is subtracted) and the top speed. The odometer counts all distance. Both are written to flash only while the scooter stands and at most once a minute, so the last minute of a ride can be lost when the power is cut. Tap the **Trip** card on the dashboard for the details and to reset the trip. **Status > Trip** in the settings also lets you set the odometer, for example to match the value of your old display.
+
+**Warnings:** The dashboard shows a pill for every active warning (red for serious ones). A warning appears after the value was beyond its limit for 1.5 s and goes away once it is a small margin inside the limit again. Tap a pill to dismiss it until the value is normal again. Limits and the vibration and beep switches are under **Dashboard > Warnings** and are stored in the browser of the device. There is no warning for high speed.
+
+| Warning | Default limit | Red at |
+|---|---|---|
+| Motor temperature | 80 °C | limit + 10 |
+| Controller temperature | 80 °C | limit + 10 |
+| Battery temperature | 50 °C | limit + 10 |
+| Charge | 15 % | half of the limit |
+| Range | 3 km | half of the limit |
+| Cell difference | 100 mV | twice the limit |
+| Lowest cell | 3.00 V | limit - 0.2 V |
+| Highest cell | 4.25 V | limit + 0.1 V |
+| Controller fault, controller not connected | always on | always red |
+
+Vibration needs a phone and browser that support it. The beep needs one tap on the dashboard first, which browsers require before they play sound.
+
+**Cells:** The **Cell spread** card on the dashboard opens a list with every cell. The same list is under **Status > Battery**.
+
+### Throttle Curve and Ramp
+
+Every drive mode and every own profile has a **Throttle curve** (slider with a plot) and a **Throttle ramp**. The curve shapes the throttle input before it becomes motor current (or target speed in speed control mode): the exponent is `2^(curve/100)`, so 0 is linear, soft values (up to 100 %) keep the power low at the start and give it late, sharp values (down to -100 %) give a lot of power early. The ramp limits how fast the throttle may rise, in seconds from 0 to full. Releasing the throttle is never delayed, and the ramp starts again after braking. Both default to 0 (off), which is the old behavior. The **Stock** button also resets them.
+
+### Theft Alarm
+
+With a fingerprint reader the scooter is locked until a finger is scanned. While it is locked, the VCU watches the wheel speed. When the wheel turns faster than the set trigger speed (default 0.5 km/h), the headlight, brake light, rear light and indicators flash fast for the set time (default 15 s after the last movement). The event is written to the event log. An open dashboard (the phone must reach the VCU over WiFi) shows a red theft alarm warning and can vibrate or beep, switchable under **Dashboard > Warnings**. **Fingerprint > Theft alarm** has the switch, the trigger speed, the duration and a test button. There is no siren: the VCU has no buzzer output.
+
+### Diagnosis
+
+The **Diagnosis** tab shows a health check (motor controller, VESC fault with its name, BMS, display link, fingerprint reader, free memory, reason of the last start), system data (uptime, chip, memory, chip temperature, WiFi), VESC data and an event log with the last 40 events: start, connections gained or lost, faults, temperature warnings, lock and unlock, alarms and saved settings. **Copy report** puts everything into one text for bug reports. The page updates every 2 seconds while it is open.
+
+### Update Check
+
+**System > Update check** asks the GitHub API for the latest release and compares it with the installed version. A hint appears at the top when a newer one exists, with the release notes, a download link for the `.bin` and a link to the release page. Upload the file with the updater under **System > Firmware update**. The check runs in the browser, so the phone needs internet, which the VCU access point does not provide. It works when the VCU joined your home WiFi or when you open the settings over a connection with internet. It runs at most once a day and can be switched off. It only finds releases while the repository is public.
+
+### Backup
+
+**System > Backup** exports one JSON file with the drive modes, names, own profiles and shortcuts, throttle curves and ramps, the theft alarm, the shortcut pause, regen values and speed controller tuning, plus the app settings (theme, language, units, dashboard layout, warnings). WiFi passwords, fingerprints, the odometer and the trip are not part of it. Import applies the values live and shows the save bar, so **Save to flash** keeps them.
+
+### Home Screen
+
+The pages carry a web app manifest and icons, so the dashboard can be added to the home screen and opens without the browser bars. The VCU is served over plain HTTP, which browsers do not accept as an installable app and for service workers, so there is no offline mode and the install prompt may not appear. Adding it manually to the home screen works on iPhone (Share > Add to Home Screen) and gives the full screen view there.
+
 ### Try the Web Interface on a PC
 
-Open `firmware/src/web/site/index.html` or `dash.html` directly in a browser. Outside the VCU the pages run on simulated data, so no hardware is needed. Adding `?demo` to the address forces the simulation.
+Open `firmware/src/web/site/index.html` or `dash.html` directly in a browser. Outside the VCU the pages run on simulated data, so no hardware is needed. Adding `?demo` to the address forces the simulation, `?demo&warn` also simulates a hot motor and an unbalanced cell. Start a local server (`python -m http.server` in that folder) if the browser blocks the scripts from `file://`.
 
 ### Controls
 
@@ -264,6 +319,7 @@ firmware/
   scripts/
     build_info.py           <- writes the git revision and build date before every build
     ota_upload.py           <- OTA upload script
+    make_icons.py           <- draws the PNG icons of the web app
   src/
     main.cpp                <- setup and task start
     config/
@@ -288,6 +344,8 @@ firmware/
         style.css           <- shared styles
         common.js           <- shared helpers, theme and demo data
         i18n.js             <- translations (6 languages)
+        manifest.webmanifest <- home screen app manifest
+        *.png               <- app icons
 hardware/
   README.md                 <- hardware notes
   v1.1/                     <- board v1.1 notes and schematic
@@ -296,7 +354,7 @@ LICENSE                     <- GPL-3.0
 README.md
 ```
 
-The files in `firmware/src/web/site` are embedded into the firmware at build time.
+The files in `firmware/src/web/site` are embedded into the firmware at build time (text files with `embed_txtfiles`, the PNG icons with `embed_files`).
 
 ---
 
@@ -326,17 +384,31 @@ Scheme `MAJOR.MINOR`:
 | MAJOR | Incompatible change, for example a settings layout that has to be configured again |
 | MINOR | Every other release: new features and bug fixes |
 
-The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.2`, build `ab543e8`, `2026-11-03`). A revision ending in `-dirty` means the build contained uncommitted changes.
+The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.3`, build `ab543e8`, `2026-11-03`). A revision ending in `-dirty` means the build contained uncommitted changes.
 
 To release:
 
 1. Change `VERSION_MAJOR` and `VERSION_MINOR` in `version.h`
 2. Add an entry to the changelog below
-3. Commit and tag it: `git tag v1.3`
+3. Commit and tag it: `git tag v1.4`
 
 ---
 
 ## Changelog
+
+### v1.3
+- Trip counter and odometer: distance, riding time, average and top speed, energy and consumption. Stored in flash while standing, trip reset and odometer setting in the app
+- Dashboard: new Trip and Odometer cards, a tap on the Trip card opens the details with reset
+- Warnings on the dashboard for motor, controller and battery temperature, low charge and range, cell imbalance, weak or high cells and controller faults. Own limits, vibration and beep, tap to dismiss. No speed warning
+- Cell voltages: all cells as bars with the lowest and highest marked, on the dashboard (tap the Cell spread card) and in Status
+- Backup: export and import of the VCU settings and the app settings as one file
+- Manifest and icons so the dashboard can be added to the home screen
+- Throttle curve and throttle ramp per drive mode and profile
+- Theft alarm with trigger speed, duration and test button; the dashboard shows it as a warning
+- Diagnosis tab: health check, VESC fault names, system data, event log and a copyable report
+- Update check against the latest GitHub release
+- `GET /api/diag`, `POST /api/alarm/test`, `alarm_en`, `alarm_spd`, `alarm_dur`, `crv` and `rmp` settings, `alarm` and `alarms` in `/api/state`
+- `/api/state` also returns `odo`, `trkm`, `trwh`, `trs` and `trmax`, new `POST /api/trip/reset` and `POST /api/odo`
 
 ### v1.2
 - Speedometer: scale marks with numbers inside the bar (km/h or mph, matched to the max speed of the running profile), can be switched off in the settings

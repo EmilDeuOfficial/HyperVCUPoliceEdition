@@ -1,5 +1,7 @@
 #include "vcu/vcu.h"
 #include <ArduinoNvs.h>
+#include <stdarg.h>
+#include <esp_system.h>
 
 TaskHandle_t* VCU::taskHandle;
 VCU* VCU::instance = 0;
@@ -15,6 +17,14 @@ const String nvsKeys_Modes[VCU::NUMDRIVESUBMODES][VCU::NUMDRIVEMODES][3] = {
 // NVS key of the name of a built in mode, for example NM01 for master mode 2
 static String nameKey(uint8_t set, uint8_t idx){
     return "NM" + String(set) + String(idx);
+}
+
+// NVS keys of the throttle curve (TC) and ramp (TR) of a built in mode
+static String curveKey(uint8_t set, uint8_t idx){
+    return "TC" + String(set) + String(idx);
+}
+static String rampKey(uint8_t set, uint8_t idx){
+    return "TR" + String(set) + String(idx);
 }
 
 const String nvsKey_P = "PID_P";
@@ -62,6 +72,8 @@ void VCU::saveSettings(){
     for(uint8_t m = 0;m< NUMDRIVESUBMODES;m++){
         for(uint8_t i = 0;i<NUMDRIVEMODES;i++){
             NVS.setString(nameKey(m,i),String(driveModes[m][i].name),false);
+            NVS.setFloat(curveKey(m,i),driveModes[m][i].throttleCurve,false);
+            NVS.setFloat(rampKey(m,i),driveModes[m][i].throttleRamp,false);
         }
     }
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
@@ -73,7 +85,12 @@ void VCU::saveSettings(){
         NVS.setInt(k + "MOD",(p.currentMode ? 1 : 0) | (p.zeroStart ? 0b10 : 0),false);
         NVS.setString(k + "NAM",String(p.name),false);
         NVS.setString(k + "CMB",shortcutToString(p.combo),false);
+        NVS.setFloat(k + "CRV",p.throttleCurve,false);
+        NVS.setFloat(k + "RMP",p.throttleRamp,false);
     }
+    NVS.setInt("ALEN",alarmEnabled ? 1 : 0,false);
+    NVS.setFloat("ALSPD",alarmSpeedKmh,false);
+    NVS.setInt("ALDUR",alarmSeconds,false);
     NVS.setString("MCMB",shortcutToString(masterCombo),false);
     NVS.setInt("CGAP",comboGapMs,false);
     NVS.setFloat(nvsKey_P,speedP,false);
@@ -102,6 +119,8 @@ void VCU::loadSettings(){
     for(uint8_t m = 0;m< NUMDRIVESUBMODES;m++){
         for(uint8_t i = 0;i<NUMDRIVEMODES;i++){
             setProfileName(driveModes[m][i].name,NVS.getString(nameKey(m,i),"").c_str());
+            driveModes[m][i].throttleCurve = constrain(NVS.getFloat(curveKey(m,i),0.0f),-1.0f,1.0f);
+            driveModes[m][i].throttleRamp = constrain(NVS.getFloat(rampKey(m,i),0.0f),0.0f,5.0f);
         }
     }
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
@@ -117,7 +136,12 @@ void VCU::loadSettings(){
         if(!parseShortcut(NVS.getString(k + "CMB","").c_str(),p.combo)){
             memset(&p.combo,0,sizeof(p.combo));
         }
+        p.throttleCurve = constrain(NVS.getFloat(k + "CRV",0.0f),-1.0f,1.0f);
+        p.throttleRamp = constrain(NVS.getFloat(k + "RMP",0.0f),0.0f,5.0f);
     }
+    alarmEnabled = NVS.getInt("ALEN",1) != 0;
+    alarmSpeedKmh = constrain(NVS.getFloat("ALSPD",alarmSpeedKmh),0.3f,10.0f);
+    alarmSeconds = constrain((int)NVS.getInt("ALDUR",alarmSeconds),5,300);
     if(NVS.getString("MCMB","-") != "-"){ // Keep the default when nothing was saved. An empty text means the shortcut was turned off.
         if(!parseShortcut(NVS.getString("MCMB","").c_str(),masterCombo)){
             memset(&masterCombo,0,sizeof(masterCombo));
@@ -134,11 +158,124 @@ void VCU::loadSettings(){
     // wheelDiamMM = NVS.getFloat(nvsKey_wheelDiam,wheelDiamMM);
     // poles = NVS.getInt(nvsKey_motorpoles,poles);
 
+    odoKm = max(0.0f, NVS.getFloat("ODO",0.0f));
+    tripKm = max(0.0f, NVS.getFloat("TRKM",0.0f));
+    tripWh = max(0.0f, NVS.getFloat("TRWH",0.0f));
+    tripMovingS = max(0, (int)NVS.getInt("TRSEC",0));
+    tripMaxKmh = max(0.0f, NVS.getFloat("TRMAX",0.0f));
+
     rpmToKmh = updateSpeedScale(wheelDiamMM,poles);
+}
+
+// The odometer and the trip are not part of "Save to flash": they are stored on their own while the scooter stands.
+void VCU::saveTrip(){
+    NVS.setFloat("ODO",odoKm,false);
+    NVS.setFloat("TRKM",tripKm,false);
+    NVS.setFloat("TRWH",tripWh,false);
+    NVS.setInt("TRSEC",(int32_t)tripMovingS,false);
+    NVS.setFloat("TRMAX",tripMaxKmh,false);
+    NVS.commit();
+    tripDirty = false;
+    lastTripSaveMs = millis();
+}
+
+void VCU::saveTripIfIdle(){
+    if(tripDirty && curSpeedKmh < tripMinKmh && millis() - lastTripSaveMs > tripSaveIntervalMs){
+        saveTrip();
+    }
+}
+
+void VCU::resetTrip(){
+    tripKm = 0;
+    tripWh = 0;
+    tripMovingS = 0;
+    tripMaxKmh = 0;
+    saveTrip();
+}
+
+void VCU::setOdoKm(float km){
+    odoKm = constrain(km,0.0f,999999.0f);
+    saveTrip();
+}
+
+// ---------- Event log ----------
+
+void VCU::logEvent(const char* format, ...){
+    LogEntry e;
+    e.sec = millis() / 1000;
+    va_list args;
+    va_start(args,format);
+    vsnprintf(e.text,sizeof(e.text),format,args);
+    va_end(args);
+    portENTER_CRITICAL(&logMux);
+    eventLog[logNext] = e;
+    logNext = (logNext + 1) % LOG_SIZE;
+    if(logCount < LOG_SIZE) logCount++;
+    portEXIT_CRITICAL(&logMux);
+}
+
+uint8_t VCU::copyLog(LogEntry* out, uint8_t max){
+    portENTER_CRITICAL(&logMux);
+    uint8_t n = min(logCount,max);
+    uint8_t first = (logNext + LOG_SIZE - n) % LOG_SIZE;
+    for(uint8_t i = 0;i<n;i++){
+        out[i] = eventLog[(first + i) % LOG_SIZE];
+    }
+    portEXIT_CRITICAL(&logMux);
+    return n;
+}
+
+// ---------- Theft alarm ----------
+
+void VCU::startAlarmTest(){
+    alarmTest = true;
+    alarmActive = true;
+    alarmUntilMs = millis() + 5000;
+    logEvent("Alarm test");
+}
+
+void VCU::updateAlarm(){
+    uint32_t now = millis();
+    bool moved = locked && alarmEnabled && curSpeedKmh >= alarmSpeedKmh;
+    if(moved){
+        if(!alarmActive){
+            alarmCount++;
+            logEvent("Alarm: moved at %.1f km/h",curSpeedKmh);
+        }
+        alarmTest = false;
+        alarmActive = true;
+        alarmUntilMs = now + (uint32_t)alarmSeconds * 1000;
+    }else if(alarmActive && (int32_t)(now - alarmUntilMs) >= 0){
+        alarmActive = false;
+        alarmTest = false;
+    }else if(alarmActive && !alarmTest && (!locked || !alarmEnabled)){
+        alarmActive = false; // Unlocked or switched off
+    }
+}
+
+// ---------- Throttle shaping ----------
+
+float VCU::shapeThrottle(float raw){
+    uint32_t now = millis();
+    float dt = lastShapeMs ? min(0.1f,(now - lastShapeMs) / 1000.0f) : 0.0f;
+    lastShapeMs = now;
+    float t = raw;
+    if(curDriveMode && curDriveMode->throttleRamp > 0.0f){
+        // Rises at most 1/ramp per second. Releasing the throttle takes effect at once.
+        thrRamped = (raw > thrRamped) ? min(raw,thrRamped + dt / curDriveMode->throttleRamp) : raw;
+        t = thrRamped;
+    }else{
+        thrRamped = raw;
+    }
+    if(curDriveMode && curDriveMode->throttleCurve != 0.0f && t > 0.0f){
+        t = powf(t,powf(2.0f,curDriveMode->throttleCurve)); // 0: linear, +1: t squared, -1: square root
+    }
+    return constrain(t,0.0f,1.0f);
 }
 
 void VCU::task(void * pvParameters){
     // loadSettings();
+    logEvent("Start (%s)",resetReasonText());
     controls.setup();
     controls.run();
 
@@ -190,7 +327,8 @@ void VCU::task(void * pvParameters){
                 Serial.println("Vesc disconnected");
             }
         }
-    
+        saveTripIfIdle();
+
         // Control changes
         if(newControls.indicators != curControlState.indicators && curControlState.indicators == 0){
             curLightState.indicatorCounter = 0; // Reset indicator counter
@@ -235,6 +373,7 @@ void VCU::task(void * pvParameters){
         curBmsdata = controls.getBMS()->getBmsBasicData();
         remainingWh = curBmsdata.CapacityRemainWh / 10.0f; // BMS reports 0.1Wh
 
+        updateAlarm();
         updateLights();
         updateDisplayState();
 
@@ -252,6 +391,48 @@ void VCU::task(void * pvParameters){
         if(locked){
             controls.currentDisplay.errors |= VCUERR_LOCKED;
         }
+
+        // Events for the diagnosis page: only changes are logged
+        if(vescOk != lastVescOk){
+            lastVescOk = vescOk;
+            if(vescOk) logEvent("VESC connected (FW %d.%d)",vesc.fw_version.major,vesc.fw_version.minor);
+            else logEvent("VESC connection lost");
+        }
+        int fault = vescOk ? (int)vesc.data.error : 0;
+        if(fault != lastFault){
+            lastFault = fault;
+            if(fault) logEvent("VESC fault code %d",fault);
+            else logEvent("VESC fault cleared");
+        }
+        bool bmsNow = controls.getBMS() && controls.getBMS()->getBmsConnected();
+        if(bmsNow != lastBmsOk){
+            lastBmsOk = bmsNow;
+            logEvent(bmsNow ? "BMS connected" : "BMS connection lost");
+        }
+        if(newControls.connected != lastDisplayOk){
+            lastDisplayOk = newControls.connected;
+            logEvent(newControls.connected ? "Display connected" : "Display connection lost");
+        }
+        bool tempErr = (controls.currentDisplay.errors & VCUERR_VESCTEMP) != 0;
+        if(tempErr != lastTempErr){
+            lastTempErr = tempErr;
+            if(tempErr) logEvent("Temperature warning (motor %.0f, FET %.0f C)",vesc.data.tempMotor,vesc.data.tempMosfet);
+            else logEvent("Temperature back to normal");
+        }
+    }
+}
+
+const char* VCU::resetReasonText(){
+    switch(esp_reset_reason()){
+        case ESP_RST_POWERON: return "power on";
+        case ESP_RST_SW: return "software restart";
+        case ESP_RST_PANIC: return "crash";
+        case ESP_RST_INT_WDT:
+        case ESP_RST_TASK_WDT:
+        case ESP_RST_WDT: return "watchdog";
+        case ESP_RST_BROWNOUT: return "brownout";
+        case ESP_RST_DEEPSLEEP: return "deep sleep";
+        default: return "other";
     }
 }
 
@@ -266,6 +447,17 @@ void VCU::updateEnergy(){
     powerW = (isfinite(v) && isfinite(a)) ? v * a : 0;
 
     float dKm = curSpeedKmh * dt / 3600.0f;
+
+    // Odometer and trip. Net energy: regeneration reduces the used energy.
+    tripWh = max(0.0f, tripWh + powerW * dt / 3600.0f);
+    if(curSpeedKmh >= tripMinKmh){
+        odoKm += dKm;
+        tripKm += dKm;
+        tripMovingS += dt;
+        tripMaxKmh = max(tripMaxKmh, curSpeedKmh);
+        tripDirty = true;
+    }
+
     if(dKm > 0){
         float keep = 1.0f - min(1.0f, dKm / consumptionWindowKm);
         windowWh = windowWh * keep + powerW * dt / 3600.0f;
@@ -498,6 +690,7 @@ void VCU::setLocked(bool locked){
         digitalWrite(VESC_KILL,HIGH); // Unlock vesc
     }
     this->locked = locked;
+    logEvent(locked ? "Locked" : "Unlocked");
 }
 
 bool VCU::setupVesc(){
@@ -549,24 +742,28 @@ float VCU::updateSpeedScale(float wheelDiamMM,int poles){
 
 void VCU::updateMotor(){
     if(locked){
+        thrRamped = 0;
         vesc.setBrakeCurrent(lockCurrent);
         return;
     }
     if(!curControlState.connected || curControlState.mode == 0 || curDriveMode == nullptr || ((!zerostart && !curDriveMode->zeroStart) && (curSpeedKmh < minspeed))){
+        thrRamped = 0;
         vesc.setCurrent(0);
         return;
     }
     float current = 0;
     if(curControlState.brake){
+        thrRamped = 0; // Start the ramp again after braking
         updateBrakeCurrent(brakeCurrent); // Brake
         return;
     }else if(lastControlState.brake && !curControlState.brake){
         updateBrakeCurrent(0); // Do not brake
     }
+    float thr = shapeThrottle(curControlState.throttle); // Ramp and curve of the running profile
     // Drive
     if(curDriveMode->currentMode){
         // Current control mode
-        current = curDriveMode->maxCurrent * curControlState.throttle;
+        current = curDriveMode->maxCurrent * thr;
         static float speedLimCurrent; // Store last limited current
         if(curSpeedKmh >= curDriveMode->maxSpeed*speedLimBegin){
             double lastSpeedPv = speedPv;
@@ -586,7 +783,7 @@ void VCU::updateMotor(){
 
     }else{
         // Speed control mode. Target speed set by throttle
-        float targetSpeed = curControlState.throttle * curDriveMode->maxSpeed;
+        float targetSpeed = thr * curDriveMode->maxSpeed;
         double lastSpeedPv = speedPv;
         speedPv = targetSpeed-curSpeedKmh;
         // speedDv = speedPv-lastSpeedPv; // Derivative of error
@@ -679,13 +876,14 @@ void VCU::updateLights(){
             curLightState.indr = ((curControlState.indicators & 0x02) >> 1) && !curLightState.indr; // right
         }
 
-        // Flash indicators quickly if moved when locked
-        if(locked && (abs(curSpeedKmh) >= minspeedAlarm)){
-            if(curLightState.indicatorCounter % curLightState.indicatorPeriod/2 == 0){
-                curLightState.indl = !curLightState.indl;
-                curLightState.indr = !curLightState.indr;
-            }
-            
+        // Theft alarm: all lights flash fast, the headlight and the brake light take turns
+        if(alarmActive){
+            bool phase = (millis() / 150) & 1;
+            curLightState.indl = phase;
+            curLightState.indr = phase;
+            curLightState.front = phase;
+            curLightState.rear = !phase;
+            curLightState.brake = !phase;
         }
     }
 

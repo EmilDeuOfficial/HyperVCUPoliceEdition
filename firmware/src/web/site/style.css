@@ -289,9 +289,68 @@ details.adv[open] summary { color: var(--text); }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; margin: 0; }
 .kv dt { color: var(--mute); }
 .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .4rem; margin-top: .6rem; }
-.cells span { background: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: .3rem .5rem; font-size: .88rem; font-variant-numeric: tabular-nums; }
-.cells span b { color: var(--mute); font-weight: 400; margin-right: .3rem; }
+/* One bar per battery cell (settings status and the dashboard sheet). The lowest cell is amber, the highest green. */
+.cellbars { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .45rem 1rem; margin-top: .6rem; }
+.cell { display: flex; align-items: center; gap: .55rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.cell b { color: var(--mute); font-weight: 400; min-width: 1.4rem; text-align: right; }
+.cell .bar { flex: 1; height: .55rem; border-radius: 999px; background: var(--track); overflow: hidden; }
+.cell .bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width .3s; }
+.cell em { font-style: normal; min-width: 3.6rem; text-align: right; }
+.cell.min .bar i { background: var(--amber); }
+.cell.min em { color: var(--amber); }
+.cell.max .bar i { background: var(--green); }
+.cell.max em { color: var(--green); }
+.card .sub-title { margin: 1rem 0 .2rem; font: 600 .95rem var(--body); color: var(--mute); }
+
+/* Warnings in the settings: active warnings on the status tab and the limits on the dashboard tab */
+.status-warn { margin-bottom: 1rem; }
+.warn-list { list-style: none; margin: 0; padding: 0; }
+.warn-list li { display: flex; align-items: center; gap: .55rem; padding: .2rem 0; }
+.warn-list li::before { content: ""; width: .6rem; height: .6rem; border-radius: 50%; background: var(--amber); flex: none; }
+.warn-list li.crit { color: color-mix(in srgb, var(--red), var(--text) 45%); }
+.warn-list li.crit::before { background: var(--red); }
+.warn-list li.ok { color: var(--mute); }
+.warn-list li.ok::before { background: var(--green); }
+.warn-rules .num input { width: 5.4rem; min-height: 40px; }
+.warn-rules .num em { min-width: 2rem; }
+.warn-rules li.off .name { color: var(--mute); }
+.warn-rules li:has(.num) .name { flex-basis: 100%; } /* long names get a line of their own, the limit and the switch sit below */
+.warn-rules .num { margin-right: auto; }
+/* Throttle curve slider with a plot of the curve */
+.curve-field { grid-template-columns: 1fr auto; }
+.curve-field output { color: var(--mute); font-variant-numeric: tabular-nums; }
+.curve-field input[type="range"] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); min-height: 32px; margin: 0; }
+.curve-plot { grid-column: 1 / -1; width: 100%; height: 5.5rem; background: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 6px; overflow: visible; }
+.curve-plot path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.curve-plot .diag { stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 4; }
+.curve-plot .line { stroke: var(--accent); stroke-width: 2.2; }
+
+/* Diagnosis */
+.checks { list-style: none; margin: 0; padding: 0; }
+.checks li { display: flex; align-items: center; gap: .6rem; padding: .45rem 0; border-top: 1px solid var(--line); }
+.checks li:first-child { border-top: 0; }
+.checks .dot { width: .7rem; height: .7rem; border-radius: 50%; background: var(--mute); flex: none; }
+.checks li.ok .dot { background: var(--green); }
+.checks li.bad .dot { background: var(--red); }
+.checks .name { flex: 1; min-width: 0; }
+.checks em { font-style: normal; color: var(--mute); text-align: right; }
+.checks li.bad em { color: color-mix(in srgb, var(--red), var(--text) 45%); }
+#pane-diag > .card, #pane-diag > .grid { margin-bottom: 1rem; }
+.event-log { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow: auto; font: .88rem/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.event-log li { display: flex; gap: .8rem; padding: .15rem 0; border-top: 1px solid var(--line); }
+.event-log li:first-child { border-top: 0; }
+.event-log time { color: var(--mute); flex: none; min-width: 3.6rem; font-variant-numeric: tabular-nums; }
+.event-log li.empty { color: var(--mute); }
+
+/* Update check */
+.upd-result { margin: .6rem 0 0; }
+.upd-result.new { color: var(--green); font-weight: 600; }
+.upd-notes { margin: .6rem 0 0; padding: .6rem .7rem; max-height: 12rem; overflow: auto; background: var(--ink); border: 1px solid var(--line); border-radius: 8px; font: .85rem/1.45 var(--body); white-space: pre-wrap; word-break: break-word; }
+#updateChip { text-decoration: none; }
+
+.inline-set { display: flex; align-items: center; gap: .5rem; }
+.inline-set input { flex: 1; min-width: 0; }
+.inline-set em { font-style: normal; color: var(--mute); }
 
 .btn-row { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .8rem; }
 
@@ -553,6 +612,80 @@ html:has(body.dash) { overflow: hidden; }
 .tile.low .meter b { background: var(--amber); } /* warning colors only for a low battery */
 .tile.crit .meter b { background: var(--red); }
 
+.tile.press { cursor: pointer; }
+.tile.press:active { background: var(--panel-hi); }
+
+/* Warnings: one pill per active warning, tap to dismiss it */
+.warns { display: flex; flex-wrap: wrap; gap: .4rem; padding: .1rem .9rem .35rem; }
+.warn-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 36px;
+  padding: .25rem .8rem;
+  border-radius: 999px;
+  border: 1px solid var(--amber);
+  background: color-mix(in srgb, var(--amber), var(--panel) 82%);
+  color: color-mix(in srgb, var(--amber), var(--text) 55%);
+  font-weight: 600;
+  font-size: .88rem;
+  text-align: left;
+  cursor: pointer;
+}
+.warn-pill svg { width: 1.05rem; height: 1.05rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.warn-pill.crit {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red), var(--panel) 78%);
+  color: color-mix(in srgb, var(--red), var(--text) 60%);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse { 50% { background: color-mix(in srgb, var(--red), var(--panel) 55%); } }
+@media (orientation: landscape) and (max-height: 420px) {
+  .warns { padding-bottom: .2rem; }
+  .warn-pill { min-height: 30px; font-size: .85rem; }
+}
+
+/* Detail sheets (cells, trip) */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: max(.8rem, env(safe-area-inset-top)) max(.8rem, env(safe-area-inset-right)) max(.8rem, env(safe-area-inset-bottom)) max(.8rem, env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--ink) 72%, transparent);
+  backdrop-filter: blur(3px);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.sheet-card {
+  width: min(100%, 36rem);
+  max-height: 100%;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem 1.1rem;
+}
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.sheet-head h2 { margin: 0; font: 600 1.15rem var(--body); }
+.sheet-head .tool {
+  appearance: none;
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--mute);
+  border-radius: 10px;
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.sheet-sum { color: var(--mute); margin: .5rem 0 .2rem; font-variant-numeric: tabular-nums; }
+.sheet .kv { margin-top: .8rem; grid-template-columns: 1fr auto; }
+.sheet .kv dd { white-space: nowrap; }
+
 .offline {
   position: fixed;
   left: 50%; top: .8rem;
@@ -585,5 +718,6 @@ body.dash.is-offline .dash-main { opacity: .35; }
 
 @media (prefers-reduced-motion: reduce) {
   .turn svg.on { animation: none; }
-  .arc-fill, .tile .meter b, .toast, .savebar { transition: none; }
+  .arc-fill, .tile .meter b, .toast, .savebar, .cell .bar i { transition: none; }
+  .warn-pill.crit { animation: none; }
 }

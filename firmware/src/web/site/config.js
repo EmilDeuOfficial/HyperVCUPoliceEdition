@@ -6,7 +6,35 @@ const MODE_FIELDS = [
   { key: 'spd', label: 'maxSpeed', unit: 'km/h', type: 'num', min: 0, max: 100, step: 1 },
   { key: 'cm', label: 'currentThrottle', type: 'sw', hint: 'currentThrottleHint' },
   { key: 'zs', label: 'zeroStart', type: 'sw', hint: 'zeroStartHint' },
+  { key: 'crv', label: 'throttleCurve', type: 'curve', hint: 'throttleCurveHint' },
+  { key: 'rmp', label: 'throttleRamp', unit: 's', type: 'num', min: 0, max: 5, step: 0.1, hint: 'throttleRampHint' },
 ];
+
+/* Plot of the throttle curve: throttle in, power out. The exponent is 2^(curve/100), as in the VCU. */
+function curvePath(crv) {
+  const exp = Math.pow(2, crv / 100);
+  const pts = [];
+  for (let i = 0; i <= 20; i++) {
+    const x = i / 20;
+    pts.push(`${(x * 100).toFixed(1)},${(50 - Math.pow(x, exp) * 50).toFixed(1)}`);
+  }
+  return 'M' + pts.join(' L');
+}
+
+function curveText(crv) {
+  if (!crv) return t('curveLinear');
+  return t(crv > 0 ? 'curveSoft' : 'curveSharp', { n: Math.abs(crv) });
+}
+
+/* The plot and the value text follow the slider while it moves. The setting is sent when it is released. */
+document.addEventListener('input', e => {
+  const range = e.target.closest('[data-curve]');
+  if (!range) return;
+  const box = range.closest('.curve-field');
+  const crv = Number(range.value);
+  $('.curve-plot path.line', box).setAttribute('d', curvePath(crv));
+  $('output', box).textContent = curveText(crv);
+});
 
 const THEME_COLORS = [['accent', 'colAccent'], ['limit', 'colLimit'], ['bg', 'colBg'], ['panel', 'colPanel'], ['text', 'colText']];
 
@@ -16,6 +44,8 @@ let linkOk = null;
 let activeSet = 0;
 let dirty = false;
 let theme = loadTheme();
+let warn = loadWarn();
+let fwVersion = '';
 
 /* ---------- Tabs ---------- */
 
@@ -24,6 +54,7 @@ function showTab(name) {
   $$('.pane').forEach(p => { p.hidden = p.id !== 'pane-' + name; });
   lsSet('tab', name);
   if (name === 'system') loadWifi();
+  if (name === 'diag') startDiag(); else stopDiag();
 }
 
 $$('.tab').forEach(tab => tab.addEventListener('click', () => showTab(tab.dataset.tab)));
@@ -35,14 +66,19 @@ function profileFields(prefix, m) {
   let html = '';
   for (const f of MODE_FIELDS) {
     const key = prefix + f.key;
-    const val = m[f.key];
-    if (f.type === 'num') {
+    const val = m[f.key] ?? 0;
+    if (f.type === 'curve') {
+      html += `<div class="field curve-field"><span>${t(f.label)}</span><output>${curveText(val)}</output>
+        <input type="range" min="-100" max="100" step="5" data-key="${key}" data-curve value="${val}" aria-label="${t(f.label)}">
+        <svg class="curve-plot" viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true"><path class="diag" d="M0,50 L100,0"/><path class="line" d="${curvePath(val)}"/></svg>
+        <small>${t(f.hint)}</small></div>`;
+    } else if (f.type === 'num') {
       const isSpeed = f.key === 'spd';
       const shown = isSpeed ? Math.round(toSpeed(val) * 10) / 10 : val;
       const max = isSpeed ? Math.round(toSpeed(f.max)) : f.max;
       const step = isSpeed && units === 'mph' ? 'any' : f.step;
       html += `<label class="field"><span>${t(f.label)}</span>
-        <span class="num"><input type="number" min="${f.min}" max="${max}" step="${step}" data-key="${key}"${isSpeed ? ' data-conv="speed"' : ''} value="${shown}"><em>${isSpeed ? speedUnit() : f.unit}</em></span></label>`;
+        <span class="num"><input type="number" min="${f.min}" max="${max}" step="${step}" data-key="${key}"${isSpeed ? ' data-conv="speed"' : ''} value="${shown}"><em>${isSpeed ? speedUnit() : f.unit}</em></span>${f.hint ? `<small>${t(f.hint)}</small>` : ''}</label>`;
     } else {
       html += `<label class="field"><span>${t(f.label)}</span>
         <span class="switch"><input type="checkbox" data-key="${key}" ${val ? 'checked' : ''}><i></i></span>
@@ -207,9 +243,12 @@ function fillStatic() {
     brk_reg: cfg.brake.reg, brk_off: cfg.brake.off, brk_ramp: cfg.brake.ramp,
     pid_p: cfg.pid.p, pid_i: cfg.pid.i, pid_d: cfg.pid.d, pid_ilim: cfg.pid.ilim, pid_ilimneg: cfg.pid.ilimneg,
   };
+  Object.assign(v, { alarm_en: cfg.alarm.en, alarm_spd: cfg.alarm.spd, alarm_dur: cfg.alarm.dur });
   for (const [k, val] of Object.entries(v)) {
     const el = $(`[data-key="${k}"]`);
-    if (el) el.value = val;
+    if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!val;
+    else el.value = el.dataset.conv === 'speed' ? Math.round(toSpeed(val) * 10) / 10 : val; /* the VCU works in km/h */
   }
 }
 
@@ -228,10 +267,16 @@ function setDirty(d) {
 /* Keeps the local copy of the mode settings in sync with what was sent to the VCU. */
 function rememberSetting(key, value) {
   if (!cfg) return;
-  let m = /^m(\d)_(\d)_(cur|spd|cm|zs|name)$/.exec(key);
+  let m = /^m(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(key);
   if (m) { cfg.modes[+m[1]][+m[2]][m[3]] = m[3] === 'name' ? String(value) : Number(value); return; }
-  m = /^c(\d)_(cur|spd|cm|zs|name)$/.exec(key);
-  if (m) cfg.custom[+m[1]][m[2]] = m[2] === 'name' ? String(value) : Number(value);
+  m = /^alarm_(en|spd|dur)$/.exec(key);
+  if (m) { cfg.alarm[m[1]] = Number(value); return; }
+  m = /^c(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(key);
+  if (m) { cfg.custom[+m[1]][m[2]] = m[2] === 'name' ? String(value) : Number(value); return; }
+  m = /^pid_(p|i|d|ilim|ilimneg)$/.exec(key);
+  if (m) { cfg.pid[m[1]] = Number(value); return; }
+  m = /^brk_(reg|off|ramp)$/.exec(key);
+  if (m) cfg.brake[m[1]] = Number(value);
 }
 
 document.addEventListener('change', async e => {
@@ -403,6 +448,7 @@ async function loadInfo() {
     const i = await api('/api/info');
     $('#version').textContent = 'v' + i.version;
     $('#fw-version').textContent = i.version;
+    fwVersion = i.version;
     $('#fw-edition').textContent = i.edition;
     $('#fw-build').textContent = `${i.build} (${i.date})`;
     $('#fw-upstream').textContent = i.upstream;
@@ -565,6 +611,429 @@ function initDash() {
   renderCardList();
 }
 
+/* ---------- Warnings ---------- */
+
+const roundTo = (v, digits) => Math.round(v * 10 ** digits) / 10 ** digits;
+
+function renderWarnRules() {
+  $('#warnOn').checked = warn.on;
+  $('#warnVib').checked = warn.vib;
+  $('#warnSnd').checked = warn.snd;
+  $('#warnRules').replaceChildren(...WARN_RULES.map(r => {
+    const rule = warn.rules[r.id];
+    const li = document.createElement('li');
+    li.className = rule.on ? '' : 'off';
+    const isDist = r.unit === 'dist';
+    let num = '';
+    if (!r.flag) {
+      const digits = isDist ? 1 : 2;
+      num = `<span class="num"><input type="number" data-warn-v="${r.id}" aria-label="${t('wl_' + r.id)}"
+        min="${roundTo(isDist ? toDist(r.min) : r.min, digits)}" max="${roundTo(isDist ? toDist(r.max) : r.max, digits)}"
+        step="${isDist ? 0.1 : r.step}" value="${roundTo(isDist ? toDist(rule.v) : rule.v, digits)}"><em>${isDist ? distUnit() : r.unit}</em></span>`;
+    }
+    li.innerHTML = `<span class="name">${t('wl_' + r.id)}</span>${num}
+      <span class="switch"><input type="checkbox" data-warn-on="${r.id}" aria-label="${t('wl_' + r.id)}" ${rule.on ? 'checked' : ''}><i></i></span>`;
+    return li;
+  }));
+}
+
+function initWarnings() {
+  const top = { warnOn: 'on', warnVib: 'vib', warnSnd: 'snd' };
+  for (const [id, key] of Object.entries(top)) {
+    $('#' + id).addEventListener('change', e => { warn[key] = e.target.checked; saveWarn(warn); });
+  }
+  $('#warnRules').addEventListener('change', e => {
+    const sw = e.target.closest('[data-warn-on]');
+    if (sw) {
+      warn.rules[sw.dataset.warnOn].on = sw.checked;
+      sw.closest('li').classList.toggle('off', !sw.checked);
+      saveWarn(warn);
+      return;
+    }
+    const input = e.target.closest('[data-warn-v]');
+    if (!input) return;
+    const r = WARN_RULES.find(x => x.id === input.dataset.warnV);
+    const typed = parseFloat(input.value);
+    if (Number.isFinite(typed)) {
+      const km = r.unit === 'dist' ? fromSpeed(typed) : typed; /* distances are stored in km */
+      warn.rules[r.id].v = Math.min(r.max, Math.max(r.min, km));
+      saveWarn(warn);
+    }
+    const v = warn.rules[r.id].v;
+    input.value = roundTo(r.unit === 'dist' ? toDist(v) : v, r.unit === 'dist' ? 1 : 2);
+  });
+  $('#warnReset').addEventListener('click', () => { warn = warnDefault(); saveWarn(warn); renderWarnRules(); });
+  renderWarnRules();
+}
+
+/* ---------- Trip ---------- */
+
+let tripArmed = 0;
+function resetTripButton() {
+  clearTimeout(tripArmed);
+  tripArmed = 0;
+  const b = $('#tripReset');
+  b.classList.remove('armed');
+  b.textContent = t('tripReset');
+}
+
+$('#tripReset').addEventListener('click', async () => {
+  if (!tripArmed) {
+    $('#tripReset').classList.add('armed');
+    $('#tripReset').textContent = t('tripResetConfirm');
+    tripArmed = setTimeout(resetTripButton, 3000);
+    return;
+  }
+  resetTripButton();
+  try {
+    await api('/api/trip/reset', {});
+    toast(t('tripResetDone'));
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+});
+
+$('#odoSave').addEventListener('click', async () => {
+  const shown = parseFloat($('#odoInput').value);
+  if (!Number.isFinite(shown) || shown < 0) return;
+  try {
+    await api('/api/odo', { km: fromSpeed(shown).toFixed(2) }); /* the VCU counts in km */
+    toast(t('odoDone'));
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+});
+
+/* ---------- Backup ----------
+   One file with the settings of the VCU (as sent by /api/config) and the settings of this app. WiFi data stays out of it. */
+
+const BACKUP_APP = 'hyper-vcu-police-edition';
+const BACKUP_MAX_BYTES = 200 * 1024;
+
+function buildBackup() {
+  const pick = (o, keys) => Object.fromEntries(keys.map(k => [k, o[k]]));
+  return {
+    app: BACKUP_APP,
+    version: $('#fw-version').textContent,
+    created: new Date().toISOString(),
+    vcu: {
+      modes: cfg.modes.map(set => set.map(m => pick(m, ['cur', 'spd', 'cm', 'zs', 'crv', 'rmp', 'name']))),
+      custom: cfg.custom.map(p => pick(p, ['en', 'name', 'cur', 'spd', 'cm', 'zs', 'crv', 'rmp', 'combo'])),
+      alarm: pick(cfg.alarm, ['en', 'spd', 'dur']),
+      masterCombo: cfg.masterCombo,
+      comboGap: cfg.comboGap,
+      pid: pick(cfg.pid, ['p', 'i', 'd']),
+      brake: pick(cfg.brake, ['reg', 'off', 'ramp']),
+    },
+    web: { theme: loadTheme(), units, lang: currentLang, dash: loadDash(), warn: loadWarn() },
+  };
+}
+
+function exportBackup() {
+  if (!cfg) { toast(t('loadFail'), true); return; }
+  const blob = new Blob([JSON.stringify(buildBackup(), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `hyper-vcu-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast(t('backupExported'));
+}
+
+const isCombo = x => typeof x === 'string' && /^(\d+:\d+)(,\d+:\d+)*$/.test(x);
+
+/* Turns the VCU part of a backup into the settings the VCU accepts. Values that do not fit are left out. */
+function backupToParams(v) {
+  const body = {};
+  const num = (key, x, lo, hi) => { const n = Number(x); if (x !== '' && x !== null && Number.isFinite(n)) body[key] = Math.min(hi, Math.max(lo, n)); };
+  const flag = (key, x) => { body[key] = x ? 1 : 0; };
+  const name = (key, x) => { body[key] = typeof x === 'string' ? x.slice(0, 23) : ''; };
+  const fields = (prefix, m) => {
+    num(prefix + 'cur', m.cur, 0, 100);
+    num(prefix + 'spd', m.spd, 0, 100);
+    flag(prefix + 'cm', m.cm);
+    flag(prefix + 'zs', m.zs);
+    num(prefix + 'crv', m.crv, -100, 100);
+    num(prefix + 'rmp', m.rmp, 0, 5);
+    name(prefix + 'name', m.name);
+  };
+  (Array.isArray(v.modes) ? v.modes : []).slice(0, 2).forEach((set, si) => {
+    (Array.isArray(set) ? set : []).slice(0, 3).forEach((m, i) => { if (m && typeof m === 'object') fields(`m${si}_${i}_`, m); });
+  });
+  const slots = cfg.custom.length;
+  const combos = {};
+  (Array.isArray(v.custom) ? v.custom : []).slice(0, slots).forEach((p, n) => {
+    if (!p || typeof p !== 'object') return;
+    flag(`c${n}_en`, p.en);
+    if (p.en) {
+      fields(`c${n}_`, p);
+      if (isCombo(p.combo)) combos[`c${n}_combo`] = p.combo;
+    }
+  });
+  if (v.pid) { num('pid_p', v.pid.p, 0, 2000); num('pid_i', v.pid.i, 0, 2000); num('pid_d', v.pid.d, 0, 2000); }
+  if (v.brake) { num('brk_reg', v.brake.reg, 0, 150); num('brk_off', v.brake.off, 0, 150); num('brk_ramp', v.brake.ramp, 0, 250); }
+  num('combo_gap', v.comboGap, 300, 3000);
+  if (v.alarm && typeof v.alarm === 'object') {
+    flag('alarm_en', v.alarm.en);
+    num('alarm_spd', v.alarm.spd, 0.3, 10);
+    num('alarm_dur', v.alarm.dur, 5, 300);
+  }
+  if (isCombo(v.masterCombo) || v.masterCombo === '') combos.master_combo = v.masterCombo;
+  return { body, combos };
+}
+
+function normalizeCfg(c) {
+  c.custom = c.custom || [];
+  c.masterCombo = c.masterCombo || '';
+  c.comboGap = c.comboGap || 1500;
+  c.comboMinInputs = c.comboMinInputs || 3;
+  c.comboMaxInputs = c.comboMaxInputs || 12;
+  c.maxSteps = c.maxSteps || 6;
+  c.alarm = c.alarm || { en: 1, spd: 0.5, dur: 15 };
+  return c;
+}
+
+async function importBackup(file) {
+  if (file.size > BACKUP_MAX_BYTES) { toast(t('backupInvalid'), true); return; }
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (err) { data = null; }
+  if (!data || data.app !== BACKUP_APP || !data.vcu || typeof data.vcu !== 'object') { toast(t('backupInvalid'), true); return; }
+  if (!cfg) { toast(t('loadFail'), true); return; }
+  const { body, combos } = backupToParams(data.vcu);
+  try {
+    /* Free all shortcuts first, so a backup that swaps two of them does not clash with the current ones */
+    const clear = { master_combo: '' };
+    cfg.custom.forEach((_, n) => { clear[`c${n}_combo`] = ''; });
+    await api('/api/config', clear);
+    if (Object.keys(body).length) await api('/api/config', body);
+    if (Object.keys(combos).length) await api('/api/config', combos);
+  } catch (err) {
+    toast(t(err.status === 409 ? 'comboUsed' : 'applyFail'), true);
+    try { cfg = normalizeCfg(await api('/api/config')); renderModes(); fillStatic(); } catch (e) { /* keep the old view */ }
+    return;
+  }
+  /* The settings of this app go through the same loaders as always, which check every value */
+  const w = data.web && typeof data.web === 'object' ? data.web : {};
+  if (w.theme) { lsSet('theme', JSON.stringify(w.theme)); theme = loadTheme(); updateTheme(); renderColors(); }
+  if (w.dash) { lsSet('dash', JSON.stringify(w.dash)); dash = loadDash(); saveDash(dash); renderDash(); renderCardList(); }
+  if (w.warn) { lsSet('warn', JSON.stringify(w.warn)); warn = loadWarn(); saveWarn(warn); renderWarnRules(); }
+  if (w.units) { setUnits(w.units); $('#units').value = units; }
+  if (w.lang && I18N[w.lang]) { setLang(w.lang); $('#lang').value = currentLang; }
+  try {
+    cfg = normalizeCfg(await api('/api/config'));
+    renderModes();
+    fillStatic();
+  } catch (err) {
+    toast(t('loadFail'), true);
+    return;
+  }
+  setDirty(true);
+  toast(t('backupImported'));
+}
+
+$('#backupExport').addEventListener('click', exportBackup);
+$('#backupImport').addEventListener('click', () => $('#backupFile').click());
+$('#backupFile').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = ''; /* the same file can be chosen again */
+  if (file) await importBackup(file);
+});
+
+/* ---------- Theft alarm ---------- */
+
+$('#alarmTest').addEventListener('click', async () => {
+  try {
+    await api('/api/alarm/test', {});
+    toast(t('alarmTestDone'));
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+});
+
+/* ---------- Diagnosis ---------- */
+
+/* Fault codes of the VESC (mc_fault_code), by number */
+const VESC_FAULTS = ['NONE', 'OVER_VOLTAGE', 'UNDER_VOLTAGE', 'DRV', 'ABS_OVER_CURRENT', 'OVER_TEMP_FET', 'OVER_TEMP_MOTOR',
+  'GATE_DRIVER_OVER_VOLTAGE', 'GATE_DRIVER_UNDER_VOLTAGE', 'MCU_UNDER_VOLTAGE', 'BOOTING_FROM_WATCHDOG_RESET', 'ENCODER_SPI',
+  'ENCODER_SINCOS_BELOW_MIN_AMPLITUDE', 'ENCODER_SINCOS_ABOVE_MAX_AMPLITUDE', 'FLASH_CORRUPTION', 'FLASH_CORRUPTION_APP_CFG',
+  'FLASH_CORRUPTION_MC_CFG', 'ENCODER_NO_MAGNET', 'ENCODER_MAGNET_TOO_STRONG', 'PHASE_FILTER', 'ENCODER_FAULT', 'LV_OUTPUT_FAULT'];
+
+const faultName = n => (n === 0 ? t('diagNoFault') : VESC_FAULTS[n] ? `${n} ${VESC_FAULTS[n]}` : String(n));
+
+let diag = null;
+let diagTimer = 0;
+let diagStamp = '';
+
+/* [label, state (ok, bad, na), text] for the health check */
+function diagChecks(d) {
+  const bad = ['crash', 'watchdog', 'brownout'].includes(d.reset);
+  return [
+    [t('diagVescLink'), d.vesc.ok ? 'ok' : 'bad', t(d.vesc.ok ? 'connected' : 'notConnected')],
+    [t('diagFaults'), d.vesc.ok ? (d.vesc.fault ? 'bad' : 'ok') : 'na', d.vesc.ok ? faultName(d.vesc.fault) : '-'],
+    [t('bms'), d.bms ? 'ok' : 'bad', t(d.bms ? 'connected' : 'notConnected')],
+    [t('diagDisplayLink'), d.display ? 'ok' : 'bad', t(d.display ? 'connected' : 'noDisplayData')],
+    [t('tabFingerprint'), d.fp ? 'ok' : 'na', t(d.fp ? 'connected' : 'diagNotFitted')],
+    [t('diagMemory'), d.heapMin >= 30000 ? 'ok' : 'bad', t('diagMemoryValue', { a: Math.round(d.heapFree / 1024), b: Math.round(d.heapMin / 1024) })],
+    [t('diagLastStart'), bad ? 'bad' : 'ok', t('diagReset_' + d.reset.replace(/ /g, '_'))],
+  ];
+}
+
+function diagSystemRows(d) {
+  const w = d.wifi;
+  return [
+    [t('uptime'), fmtDuration(d.up)],
+    [t('diagLastStart'), t('diagReset_' + d.reset.replace(/ /g, '_'))],
+    [t('fwVersion'), fwVersion || '-'],
+    [t('diagChip'), `${d.model} rev ${d.rev}, ${d.cpu} MHz`],
+    [t('diagFlash'), `${Math.round(d.flashKb / 1024)} MB`],
+    [t('diagMemory'), t('diagMemoryValue', { a: Math.round(d.heapFree / 1024), b: Math.round(d.heapMin / 1024) })],
+    [t('diagChipTemp'), fmt(d.chipTemp, 1) + ' °C'],
+    [t('diagWifi'), t(w.mode === 'ap' ? 'diagWifiAp' : 'diagWifiSta')],
+    [t('networkName'), w.ssid || '-'],
+    [t('diagIp'), w.ip],
+    [t(w.mode === 'ap' ? 'diagClients' : 'diagSignal'), w.mode === 'ap' ? String(w.clients) : w.rssi + ' dBm'],
+  ];
+}
+
+function diagVescRows(d) {
+  return [
+    [t('diagVescFw'), d.vesc.ok ? `${d.vesc.fwMajor}.${d.vesc.fwMinor}` : '-'],
+    [t('faultCode'), d.vesc.ok ? faultName(d.vesc.fault) : '-'],
+    [t('diagWheel'), d.vesc.wheelMm ? `${d.vesc.wheelMm} mm` : '-'],
+    [t('diagPoles'), d.vesc.poles ? String(d.vesc.poles) : '-'],
+    [t('locked'), t(d.locked ? 'yes' : 'no')],
+    [t('diagAlarms'), String(d.alarms)],
+  ];
+}
+
+const diagKv = rows => rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+
+function renderDiag(d) {
+  diag = d;
+  $('#diagChecks').innerHTML = diagChecks(d).map(([name, state, text]) =>
+    `<li class="${state}"><span class="dot" aria-hidden="true"></span><span class="name">${esc(name)}</span><em>${esc(text)}</em></li>`).join('');
+  $('#diagSystem').innerHTML = diagKv(diagSystemRows(d));
+  $('#diagVesc').innerHTML = diagKv(diagVescRows(d));
+  const log = [...d.log].reverse();
+  $('#diagLog').innerHTML = log.length
+    ? log.map(e => `<li><time>${fmtDuration(e.t)}</time><span>${esc(e.m)}</span></li>`).join('')
+    : `<li class="empty">${t('diagLogEmpty')}</li>`;
+}
+
+/* Plain text of the whole diagnosis, to paste into a bug report. */
+function diagReport() {
+  if (!diag) return '';
+  const lines = [`Hyper VCU Police Edition ${fwVersion} (${$('#fw-build').textContent})`, ''];
+  for (const [name, state, text] of diagChecks(diag)) lines.push(`[${state.toUpperCase()}] ${name}: ${text}`);
+  lines.push('');
+  for (const [k, v] of [...diagSystemRows(diag), ...diagVescRows(diag)]) lines.push(`${k}: ${v}`);
+  lines.push('', t('diagLog'));
+  for (const e of diag.log) lines.push(`${fmtDuration(e.t)}  ${e.m}`);
+  return lines.join('\n');
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch (err) { /* try the fallback */ }
+  /* The VCU is served over plain http, where the clipboard API is not available */
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (err) { /* not allowed */ }
+  area.remove();
+  return ok;
+}
+
+$('#diagCopy').addEventListener('click', async () => {
+  toast(t(await copyText(diagReport()) ? 'diagCopied' : 'diagCopyFail'), false);
+});
+
+let diagRun = 0; /* every start or stop gets a new number, so an answer that arrives late does not start a second loop */
+
+async function diagPoll(run) {
+  try {
+    renderDiag(await api('/api/diag'));
+    diagStamp = new Date().toLocaleTimeString();
+    setText('diagState', t('diagUpdated', { n: diagStamp }));
+  } catch (err) {
+    setText('diagState', t('linkLost'));
+  }
+  if (run === diagRun) diagTimer = setTimeout(() => diagPoll(run), 2000);
+}
+
+function stopDiag() {
+  diagRun++;
+  clearTimeout(diagTimer);
+}
+
+function startDiag() {
+  stopDiag();
+  diagPoll(diagRun);
+}
+
+/* ---------- Update check ---------- */
+
+let lastUpdate = null; /* { rel, newer } of the last answer */
+const UPDATE_DAY_MS = 24 * 3600 * 1000;
+
+function renderUpdate() {
+  const chip = $('#updateChip');
+  if (!lastUpdate) { chip.hidden = true; return; }
+  const { rel, newer } = lastUpdate;
+  setText('updResult', t(newer ? 'updAvailable' : 'updCurrent', { v: rel.tag, cur: fwVersion }));
+  $('#updResult').classList.toggle('new', newer);
+  const notes = $('#updNotes');
+  notes.hidden = !newer || !rel.notes;
+  notes.textContent = (rel.notes || '').slice(0, 1200);
+  const dl = $('#updDownload'), page = $('#updPage');
+  dl.hidden = !newer || !rel.asset;
+  dl.href = rel.asset || '#';
+  page.hidden = !newer || !rel.url;
+  page.href = rel.url || '#';
+  chip.hidden = !newer;
+  chip.textContent = t('updChip', { v: rel.tag });
+}
+
+async function runUpdateCheck(manual) {
+  const btn = $('#updCheck');
+  if (manual) { btn.disabled = true; setText('updResult', t('updChecking')); $('#updResult').classList.remove('new'); }
+  try {
+    const rel = await fetchLatestRelease();
+    lastUpdate = { rel, newer: isNewer(rel.tag, fwVersion) };
+    lsSet('updateInfo', JSON.stringify({ rel: { ...rel, notes: (rel.notes || '').slice(0, 1200) }, at: Date.now() }));
+    renderUpdate();
+  } catch (err) {
+    if (manual) setText('updResult', t('upd_' + (['nonet', 'notfound', 'failed'].includes(err.message) ? err.message : 'failed')));
+  }
+  lsSet('updateChecked', String(Date.now()));
+  btn.disabled = false;
+}
+
+function initUpdate() {
+  const auto = $('#updAuto');
+  auto.checked = lsGet('updateAuto') !== '0';
+  auto.addEventListener('change', () => lsSet('updateAuto', auto.checked ? '1' : '0'));
+  $('#updCheck').addEventListener('click', () => runUpdateCheck(true));
+  $('#updateChip').addEventListener('click', e => {
+    e.preventDefault();
+    showTab('system');
+    $('#updateCard').scrollIntoView({ block: 'center' });
+  });
+  try { /* show the last answer right away, also when there is no internet now */
+    const saved = JSON.parse(lsGet('updateInfo') || 'null');
+    if (saved && saved.rel && saved.rel.tag) lastUpdate = { rel: saved.rel, newer: isNewer(saved.rel.tag, fwVersion) };
+  } catch (err) { /* ignore */ }
+  renderUpdate();
+  if (auto.checked && Date.now() - Number(lsGet('updateChecked') || 0) > UPDATE_DAY_MS) runUpdateCheck(false);
+}
+
 /* ---------- Live status ---------- */
 
 const yesNo = v => t(v ? 'yes' : 'no');
@@ -595,10 +1064,32 @@ function renderState(s) {
   setText('s-bvolt', s.bms ? fmt(s.bvolt, 2) + ' V' : '-');
   setText('s-bamp', s.bms ? fmt(s.bamp, 2) + ' A' : '-');
   setText('s-btemp', s.bms ? fmt(s.bmsTemp, 1) + ' °C' : '-');
-  $('#cells').replaceChildren(...(s.cells || []).map((c, i) => {
-    const el = document.createElement('span');
-    el.innerHTML = `<b>${i + 1}</b>${c.toFixed(3)} V`;
-    return el;
+  const cells = s.bms ? s.cells || [] : [];
+  $('#cells').innerHTML = cellBarsHtml(cells);
+  if (cells.length > 1) {
+    const lo = Math.min(...cells), hi = Math.max(...cells);
+    const avg = cells.reduce((a, b) => a + b, 0) / cells.length;
+    setText('cellSum', t('cellsSummary', { d: fmt((hi - lo) * 1000, 0), a: lo.toFixed(3), b: hi.toFixed(3), c: avg.toFixed(3) }));
+  } else {
+    setText('cellSum', t('dNoBattery'));
+  }
+
+  const trip = tripInfo(s);
+  setText('s-trdist', fmt(trip.dist, 2) + ' ' + distUnit());
+  setText('s-trtime', trip.time);
+  setText('s-travg', fmt(trip.avg, 1) + ' ' + speedUnit());
+  setText('s-trmax', fmt(trip.max, 1) + ' ' + speedUnit());
+  setText('s-trwh', fmt(trip.wh, 0) + ' Wh');
+  setText('s-trcons', trip.cons === null ? '-' : fmt(trip.cons, 1) + ' ' + consUnit());
+  setText('s-odo', fmt(trip.odo, 1) + ' ' + distUnit());
+  if (document.activeElement !== $('#odoInput')) $('#odoInput').value = trip.odo.toFixed(1);
+
+  const active = evalWarnings(s, warn);
+  $('#statusWarnList').replaceChildren(...(active.length ? active : [{ level: 'ok', text: t('warnNone') }]).map(w => {
+    const li = document.createElement('li');
+    li.className = w.level;
+    li.textContent = w.text;
+    return li;
   }));
 
   setText('s-conn', t(s.conn ? 'connected' : 'noDisplayData'));
@@ -640,6 +1131,8 @@ async function poll() {
 /* A unit change redraws the speed fields and the status values. */
 document.addEventListener('unitchange', () => {
   renderModes();
+  renderWarnRules();
+  if (cfg) fillStatic();
   if (lastState) renderState(lastState);
 });
 
@@ -648,10 +1141,14 @@ document.addEventListener('langchange', () => {
   setDirty(dirty);
   renderLink();
   resetClearButton();
+  resetTripButton();
   renderPresets();
   renderColors();
   buildColsSelect();
   renderCardList();
+  renderWarnRules();
+  renderUpdate();
+  if (diag) renderDiag(diag);
   if (lastState) renderState(lastState);
 });
 
@@ -662,17 +1159,12 @@ document.addEventListener('langchange', () => {
   initLanguage();
   initUnits();
   initDash();
+  initWarnings();
   renderPresets();
   renderColors();
-  loadInfo();
+  loadInfo().then(initUpdate);
   try {
-    cfg = await api('/api/config');
-    cfg.custom = cfg.custom || [];
-    cfg.masterCombo = cfg.masterCombo || '';
-    cfg.comboGap = cfg.comboGap || 1500;
-    cfg.comboMinInputs = cfg.comboMinInputs || 3;
-    cfg.comboMaxInputs = cfg.comboMaxInputs || 12;
-    cfg.maxSteps = cfg.maxSteps || 6;
+    cfg = normalizeCfg(await api('/api/config'));
     renderModes();
     fillStatic();
   } catch (err) {

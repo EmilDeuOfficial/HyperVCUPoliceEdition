@@ -110,9 +110,19 @@ public:
         char name[24];          // Own name. Empty uses the default name of the web interface
         bool enabled;           // Custom profiles only: false means the slot is unused
         Shortcut combo;         // Custom profiles only: the shortcut that starts the profile
-        // float maxAccel = 0;
-        // float curveScale = 0;
+        float throttleCurve;    // -1 (sharp, full power early) .. 0 (linear) .. +1 (soft, power builds up late)
+        float throttleRamp;     // Seconds the throttle needs to go from 0 to full. 0 = no ramp
     };
+
+    // Short history of what happened (connections, faults, lock, alarm) for the diagnosis page
+    struct LogEntry{
+        uint32_t sec;   // Seconds since start
+        char text[44];
+    };
+    static constexpr uint8_t LOG_SIZE = 40;
+    void logEvent(const char* format, ...) __attribute__((format(printf, 2, 3)));
+    uint8_t copyLog(LogEntry* out, uint8_t max); // Oldest first, returns the number of entries
+    static const char* resetReasonText();        // Why the ESP32 started
 
     VCU(VehicleControls& controls,FingerprintReader* fingerprint = nullptr);
     // ~VCU();
@@ -176,7 +186,13 @@ public:
     bool masterMode = false;
     bool zerostart = false; // Zerostart override
     float minspeed = 2.0f; // Min non-zerostart speed. Also considered idle when below this speed. 
-    float minspeedAlarm = 0.5f; // When locked flash indicators if pushed faster than this speed
+    // Theft alarm: while locked, the lights flash when the wheel turns faster than alarmSpeedKmh
+    bool alarmEnabled = true;
+    float alarmSpeedKmh = 0.5f;
+    uint16_t alarmSeconds = 15;  // How long the alarm lasts after the last movement
+    bool alarmActive = false;
+    uint32_t alarmCount = 0;     // Alarms since start
+    void startAlarmTest();
     float curBrakeA = 0;
     float brakeRamp = 15; // in A/s
     float curCurrent = 0;
@@ -265,6 +281,15 @@ public:
     float getRangeKm(){ return remainingWh / whPerKm; }
     const VehicleControls::ControlState& getControlState(){ return curControlState; }
 
+    // Odometer and trip counter. Both are stored in flash while the scooter stands still.
+    float getOdoKm(){ return odoKm; }
+    float getTripKm(){ return tripKm; }
+    float getTripWh(){ return tripWh; }
+    uint32_t getTripSeconds(){ return (uint32_t)tripMovingS; } // Time spent moving
+    float getTripMaxKmh(){ return tripMaxKmh; }
+    void resetTrip();
+    void setOdoKm(float km);
+
 protected:
     void task(void * pvParameters);
     LightState curLightState;
@@ -297,6 +322,35 @@ protected:
     float windowWh = 10.0f;
     float windowKm = 0.5f;
     uint32_t lastEnergyMs = 0;
+
+    // Trip counter and odometer. Written to flash only while standing, at most once a minute.
+    static constexpr float tripMinKmh = 0.5f;           // Slower than this counts as standing
+    static constexpr uint32_t tripSaveIntervalMs = 60000;
+    float odoKm = 0;
+    float tripKm = 0;
+    float tripWh = 0;
+    float tripMovingS = 0;
+    float tripMaxKmh = 0;
+    bool tripDirty = false;
+    uint32_t lastTripSaveMs = 0;
+    void saveTrip();
+    void saveTripIfIdle();
+
+    // Throttle after ramp and curve of the running profile. The raw value is still used for braking and idle checks.
+    float shapeThrottle(float raw);
+    float thrRamped = 0;
+    uint32_t lastShapeMs = 0;
+
+    void updateAlarm();
+    uint32_t alarmUntilMs = 0;
+    bool alarmTest = false;
+
+    LogEntry eventLog[LOG_SIZE];
+    uint8_t logNext = 0;   // Slot of the next entry
+    uint8_t logCount = 0;
+    portMUX_TYPE logMux = portMUX_INITIALIZER_UNLOCKED;
+    bool lastVescOk = false, lastBmsOk = false, lastDisplayOk = false, lastTempErr = false;
+    int lastFault = 0;
 
     // Master mode gesture without fingerprint reader: 3 fast mode presses, then left indicator
     // Recent inputs for the shortcut detection. They are dropped after comboGapMs without a new input.

@@ -13,6 +13,15 @@ EMBEDDED(commonJs, "common_js");
 EMBEDDED(i18nJs, "i18n_js");
 EMBEDDED(configJs, "config_js");
 EMBEDDED(dashJs, "dash_js");
+EMBEDDED(manifestJson, "manifest_webmanifest");
+
+// Binary files (board_build.embed_files): the data runs from the start symbol to the end symbol
+#define EMBEDDED_BIN(name, symbol) \
+    extern const uint8_t name##Start[] asm("_binary_src_web_site_" symbol "_start"); \
+    extern const uint8_t name##End[] asm("_binary_src_web_site_" symbol "_end")
+EMBEDDED_BIN(icon192, "icon_192_png");
+EMBEDDED_BIN(icon512, "icon_512_png");
+EMBEDDED_BIN(touchIcon, "apple_touch_icon_png");
 
 VCU* WebUI::vcu = nullptr;
 static VCU* theVcu = nullptr; // Handlers are plain functions and reach the VCU through this pointer
@@ -65,6 +74,12 @@ static void sendPage(AsyncWebServerRequest* request, const char* type, const cha
     request->send(response);
 }
 
+static void sendIcon(AsyncWebServerRequest* request, const uint8_t* start, const uint8_t* end){
+    AsyncWebServerResponse* response = request->beginResponse(200, "image/png", start, end - start);
+    response->addHeader("Cache-Control", "max-age=86400");
+    request->send(response);
+}
+
 // Status as a code. The web pages translate it ("last:3" means last finger id 3).
 static String fingerStatus(FingerprintReader* fp){
     FingerprintReader::EnrollStep step = fp->getEnrollState();
@@ -99,6 +114,46 @@ static void handleInfo(AsyncWebServerRequest* request){
     snprintf(buf, sizeof(buf), "{\"version\":\"%s\",\"edition\":\"%s\",\"build\":\"%s\",\"date\":\"%s\",\"upstream\":\"%s\"}",
         VERSIONSTR, VERSION_EDITION, BUILD_GIT, BUILD_DATE, VERSION_UPSTREAM);
     request->send(200, "application/json", buf);
+}
+
+// ---------- API: diagnosis ----------
+
+static void handleDiag(AsyncWebServerRequest* request){
+    VCU* v = theVcu;
+    bool apMode = WiFi.getMode() == WIFI_AP;
+    BMS* bms = v->controls.getBMS();
+    FingerprintReader* fp = v->fingerprint;
+    String json;
+    json.reserve(3000);
+    char buf[320];
+    snprintf(buf, sizeof(buf),
+        "{\"up\":%lu,\"reset\":\"%s\",\"heapFree\":%u,\"heapMin\":%u,\"heapSize\":%u,\"model\":\"%s\",\"rev\":%d,\"cpu\":%u,\"flashKb\":%u,\"chipTemp\":%.1f,",
+        (unsigned long)(millis() / 1000), VCU::resetReasonText(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getHeapSize(),
+        ESP.getChipModel(), (int)ESP.getChipRevision(), (unsigned)ESP.getCpuFreqMHz(), (unsigned)(ESP.getFlashChipSize() / 1024), fin(temperatureRead()));
+    json += buf;
+    json += "\"wifi\":{\"mode\":\"";
+    json += apMode ? "ap" : "sta";
+    json += "\",\"ssid\":" + jsonStr(apMode ? WiFi.softAPSSID() : WiFi.SSID());
+    json += ",\"ip\":\"" + (apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString()) + "\"";
+    snprintf(buf, sizeof(buf), ",\"rssi\":%d,\"clients\":%d},", apMode ? 0 : WiFi.RSSI(), apMode ? WiFi.softAPgetStationNum() : 0);
+    json += buf;
+    snprintf(buf, sizeof(buf),
+        "\"vesc\":{\"ok\":%d,\"fwMajor\":%d,\"fwMinor\":%d,\"fault\":%d,\"wheelMm\":%.0f,\"poles\":%u},"
+        "\"bms\":%d,\"display\":%d,\"fp\":%d,\"locked\":%d,\"alarms\":%lu,\"log\":[",
+        v->vescOk, v->vesc.fw_version.major, v->vesc.fw_version.minor, v->vescOk ? (int)v->vesc.data.error : 0,
+        fin(v->getWheelDiam()), (unsigned)v->getMotorPoles(),
+        bms && bms->getBmsConnected(), v->getControlState().connected, fp && fp->getConnected(), v->locked, (unsigned long)v->alarmCount);
+    json += buf;
+    VCU::LogEntry entries[VCU::LOG_SIZE];
+    uint8_t n = v->copyLog(entries, VCU::LOG_SIZE);
+    for(uint8_t i = 0; i < n; i++){
+        snprintf(buf, sizeof(buf), "%s{\"t\":%lu,\"m\":", i ? "," : "", (unsigned long)entries[i].sec);
+        json += buf;
+        json += jsonStr(entries[i].text);
+        json += "}";
+    }
+    json += "]}";
+    request->send(200, "application/json", json);
 }
 
 // ---------- API: live state ----------
@@ -143,6 +198,12 @@ static void handleState(AsyncWebServerRequest* request){
         basic.CapacityRemainPercent, fin(v->getRemainingWh()), basic.Volts / 1000.0f, basic.Amps / 1000.0f, basic.Temp1 / 10.0f,
         fin(v->getWhPerKm()), fin(v->getRangeKm()), v->controls.currentDisplay.errors);
     json += buf;
+    snprintf(buf, sizeof(buf),
+        "\"odo\":%.2f,\"trkm\":%.2f,\"trwh\":%.1f,\"trs\":%lu,\"trmax\":%.1f,",
+        fin(v->getOdoKm()), fin(v->getTripKm()), fin(v->getTripWh()), (unsigned long)v->getTripSeconds(), fin(v->getTripMaxKmh()));
+    json += buf;
+    snprintf(buf, sizeof(buf), "\"alarm\":%d,\"alarms\":%lu,", v->alarmActive, (unsigned long)v->alarmCount);
+    json += buf;
 
     json += "\"cells\":[";
     for(uint8_t i = 0; i < cells.NumOfCells; i++){
@@ -167,8 +228,9 @@ static void handleState(AsyncWebServerRequest* request){
 // ---------- API: drive mode configuration ----------
 
 static String modeJson(const VCU::DriveMode& d, bool custom){
-    char buf[96];
-    snprintf(buf, sizeof(buf), "{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d,\"name\":", d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart);
+    char buf[144];
+    snprintf(buf, sizeof(buf), "{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d,\"crv\":%d,\"rmp\":%.1f,\"name\":",
+        d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart, (int)lroundf(d.throttleCurve * 100.0f), d.throttleRamp);
     String json = buf;
     json += jsonStr(d.name);
     if(custom){
@@ -201,6 +263,8 @@ static void handleConfigGet(AsyncWebServerRequest* request){
     json += "],\"masterCombo\":\"" + VCU::shortcutToString(v->masterCombo) + "\",";
     snprintf(buf, sizeof(buf), "\"comboGap\":%u,\"comboMinInputs\":%u,\"comboMaxInputs\":%u,\"maxSteps\":%u,", v->comboGapMs, VCU::COMBO_MIN_INPUTS, VCU::COMBO_MAX_INPUTS, VCU::SHORTCUT_MAX_STEPS);
     json += buf;
+    snprintf(buf, sizeof(buf), "\"alarm\":{\"en\":%d,\"spd\":%.1f,\"dur\":%u},", v->alarmEnabled, v->alarmSpeedKmh, v->alarmSeconds);
+    json += buf;
     snprintf(buf, sizeof(buf), "\"pid\":{\"p\":%.2f,\"i\":%.2f,\"d\":%.2f,", v->speedP, v->speedI, v->speedD);
     json += buf;
     snprintf(buf, sizeof(buf), "\"ilim\":%.0f,\"ilimneg\":%.0f},", v->speedIlim, v->speedIlimneg);
@@ -209,7 +273,8 @@ static void handleConfigGet(AsyncWebServerRequest* request){
     json += buf;
     for(uint8_t i = 0; i < VCU::NUMDRIVEMODES; i++){
         const VCU::DriveMode& d = v->stockModes[i];
-        snprintf(buf, sizeof(buf), "%s{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d}", i ? "," : "", d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart);
+        snprintf(buf, sizeof(buf), "%s{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d,\"crv\":%d,\"rmp\":%.1f}", i ? "," : "", d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart,
+            (int)lroundf(d.throttleCurve * 100.0f), d.throttleRamp);
         json += buf;
     }
     json += "]}";
@@ -233,6 +298,8 @@ static bool setModeField(VCU::DriveMode& d, const char* field, const String& val
     if(!strcmp(field, "spd")){ d.maxSpeed = constrain(f, 0.0f, 100.0f); return true; }
     if(!strcmp(field, "cm")){ d.currentMode = f != 0; return true; }
     if(!strcmp(field, "zs")){ d.zeroStart = f != 0; return true; }
+    if(!strcmp(field, "crv")){ d.throttleCurve = constrain(f / 100.0f, -1.0f, 1.0f); return true; }
+    if(!strcmp(field, "rmp")){ d.throttleRamp = constrain(f, 0.0f, 5.0f); return true; }
     if(!strcmp(field, "name")){ VCU::setProfileName(d.name, value.c_str()); return true; }
     return false;
 }
@@ -275,6 +342,9 @@ static ApplyResult applyConfigParam(VCU* v, const String& key, const String& val
         v->masterCombo = sc;
         return APPLY_OK;
     }
+    if(key == "alarm_en"){ v->alarmEnabled = f != 0; return APPLY_OK; }
+    if(key == "alarm_spd"){ v->alarmSpeedKmh = constrain(f, 0.3f, 10.0f); return APPLY_OK; }
+    if(key == "alarm_dur"){ v->alarmSeconds = constrain((int)f, 5, 300); return APPLY_OK; }
     if(key == "combo_gap"){ v->comboGapMs = constrain((int)f, 300, 3000); return APPLY_OK; }
     if(key == "pid_p"){ v->speedP = constrain(f, 0.0f, 2000.0f); return APPLY_OK; }
     if(key == "pid_i"){ v->speedI = constrain(f, 0.0f, 2000.0f); return APPLY_OK; }
@@ -421,15 +491,37 @@ void WebUI::setupPages(){
     server.on("/i18n.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", i18nJs); });
     server.on("/config.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", configJs); });
     server.on("/dash.js", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/javascript", dashJs); });
+    server.on("/manifest.webmanifest", HTTP_GET, [](AsyncWebServerRequest* r){ sendPage(r, "application/manifest+json", manifestJson); });
+    server.on("/icon-192.png", HTTP_GET, [](AsyncWebServerRequest* r){ sendIcon(r, icon192Start, icon192End); });
+    server.on("/icon-512.png", HTTP_GET, [](AsyncWebServerRequest* r){ sendIcon(r, icon512Start, icon512End); });
+    server.on("/apple-touch-icon.png", HTTP_GET, [](AsyncWebServerRequest* r){ sendIcon(r, touchIconStart, touchIconEnd); });
 }
 
 void WebUI::setupApi(){
     server.on("/api/info", HTTP_GET, handleInfo);
     server.on("/api/state", HTTP_GET, handleState);
+    server.on("/api/diag", HTTP_GET, handleDiag);
+    server.on("/api/alarm/test", HTTP_POST, [](AsyncWebServerRequest* r){
+        theVcu->startAlarmTest();
+        sendOk(r);
+    });
     server.on("/api/config", HTTP_GET, handleConfigGet);
     server.on("/api/config", HTTP_POST, handleConfigPost);
     server.on("/api/save", HTTP_POST, [](AsyncWebServerRequest* r){
         theVcu->saveSettings();
+        theVcu->logEvent("Settings saved");
+        sendOk(r);
+    });
+    server.on("/api/trip/reset", HTTP_POST, [](AsyncWebServerRequest* r){
+        theVcu->resetTrip();
+        sendOk(r);
+    });
+    server.on("/api/odo", HTTP_POST, [](AsyncWebServerRequest* r){
+        if(!r->hasParam("km", true)){
+            sendError(r, 400, "No distance sent");
+            return;
+        }
+        theVcu->setOdoKm(r->getParam("km", true)->value().toFloat());
         sendOk(r);
     });
     server.on("/api/wifi", HTTP_GET, handleWifiGet);

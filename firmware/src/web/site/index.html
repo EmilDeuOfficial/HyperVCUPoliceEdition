@@ -4,7 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0a0f1d">
+  <meta name="apple-mobile-web-app-title" content="Hyper VCU">
   <title>Hyper VCU</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
   <script src="common.js"></script>
   <script src="i18n.js"></script>
@@ -14,6 +18,7 @@
   <header class="app-head">
     <h1 class="brand">Hyper VCU <small id="version"></small></h1>
     <span class="chip" id="linkState" data-i18n="linkConnecting">Connecting</span>
+    <a class="chip info" id="updateChip" href="#" hidden></a>
     <span class="spacer"></span>
     <a class="btn" href="dash.html" data-i18n="openDashboard">Open dashboard</a>
   </header>
@@ -23,11 +28,17 @@
     <button class="tab" role="tab" data-tab="modes" aria-selected="false" data-i18n="tabModes">Drive modes</button>
     <button class="tab" role="tab" data-tab="dashboard" aria-selected="false" data-i18n="tabDash">Dashboard</button>
     <button class="tab" role="tab" data-tab="fingerprint" aria-selected="false" data-i18n="tabFingerprint">Fingerprint</button>
+    <button class="tab" role="tab" data-tab="diag" aria-selected="false" data-i18n="tabDiag">Diagnosis</button>
     <button class="tab" role="tab" data-tab="system" aria-selected="false" data-i18n="tabSystem">System</button>
   </nav>
 
   <!-- ===== Status ===== -->
   <section class="pane" id="pane-status">
+    <div class="card status-warn" id="statusWarn">
+      <h2 data-i18n="warnTitle">Warnings</h2>
+      <ul class="warn-list" id="statusWarnList"></ul>
+    </div>
+
     <div class="grid cols">
       <div class="card">
         <h2 data-i18n="cardMotor">Motor controller</h2>
@@ -57,7 +68,28 @@
           <dt data-i18n="packCurrent">Pack current</dt><dd id="s-bamp">-</dd>
           <dt data-i18n="packTemp">Pack temperature</dt><dd id="s-btemp">-</dd>
         </dl>
-        <div class="cells" id="cells"></div>
+        <h3 class="sub-title" data-i18n="cellsTitle">Battery cells</h3>
+        <p class="hint" id="cellSum">-</p>
+        <div class="cellbars" id="cells"></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="tripTitle">Trip</h2>
+        <dl class="kv">
+          <dt data-i18n="tripDistance">Distance</dt><dd id="s-trdist">-</dd>
+          <dt data-i18n="tripTime">Riding time</dt><dd id="s-trtime">-</dd>
+          <dt data-i18n="tripAvg">Average speed</dt><dd id="s-travg">-</dd>
+          <dt data-i18n="tripMax">Top speed</dt><dd id="s-trmax">-</dd>
+          <dt data-i18n="tripEnergy">Energy used</dt><dd id="s-trwh">-</dd>
+          <dt data-i18n="consumption">Consumption</dt><dd id="s-trcons">-</dd>
+          <dt data-i18n="dOdo">Odometer</dt><dd id="s-odo">-</dd>
+        </dl>
+        <div class="btn-row">
+          <button class="btn" type="button" id="tripReset" data-i18n="tripReset">Reset trip</button>
+        </div>
+        <label class="text-field"><span data-i18n="odoSet">Set odometer</span>
+          <span class="inline-set"><input type="number" id="odoInput" min="0" max="999999" step="0.1" inputmode="decimal"><em data-unit="dist">km</em>
+          <button class="btn small" type="button" id="odoSave" data-i18n="odoApply">Apply</button></span></label>
       </div>
 
       <div class="card">
@@ -158,6 +190,20 @@
         <p data-i18n="dashCardsHint">Switch cards on or off and change their order. The layout applies to this device.</p>
         <ul class="card-list" id="cardList"></ul>
       </div>
+      <div class="card">
+        <h2 data-i18n="warnTitle">Warnings</h2>
+        <p data-i18n="warnHint">The dashboard shows a warning when a value goes beyond its limit. Tap a warning to dismiss it. The limits apply to this device.</p>
+        <label class="field"><span data-i18n="warnOn">Show warnings</span>
+          <span class="switch"><input type="checkbox" id="warnOn"><i></i></span></label>
+        <label class="field"><span data-i18n="warnVib">Vibrate</span>
+          <span class="switch"><input type="checkbox" id="warnVib"><i></i></span>
+          <small data-i18n="warnVibHint">Not available on every phone and browser.</small></label>
+        <label class="field"><span data-i18n="warnSnd">Beep</span>
+          <span class="switch"><input type="checkbox" id="warnSnd"><i></i></span>
+          <small data-i18n="warnSndHint">Works after you tapped the dashboard once.</small></label>
+        <ul class="card-list warn-rules" id="warnRules"></ul>
+        <div class="btn-row"><button class="btn small" type="button" id="warnReset" data-i18n="warnReset">Reset limits</button></div>
+      </div>
     </div>
   </section>
 
@@ -173,6 +219,47 @@
         <button class="btn primary" id="fpAdd" data-i18n="fpAdd">Add finger</button>
         <button class="btn" id="fpDelete" data-i18n="fpDelete">Delete finger</button>
         <button class="btn danger" id="fpClear" data-i18n="fpClear">Clear all fingers</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 data-i18n="alarmTitle">Theft alarm</h2>
+      <p data-i18n="alarmText">While the scooter is locked, the lights flash when the wheel turns. An open dashboard also warns the phone. It needs the fingerprint reader, because only that locks the scooter.</p>
+      <label class="field"><span data-i18n="alarmOn">Alarm on</span>
+        <span class="switch"><input type="checkbox" data-key="alarm_en"><i></i></span></label>
+      <label class="field"><span data-i18n="alarmSens">Triggers above</span>
+        <span class="num"><input type="number" min="0.3" max="10" step="0.1" data-key="alarm_spd" data-conv="speed"><em data-unit="speed">km/h</em></span>
+        <small data-i18n="alarmSensHint">Wheel speed. A lower value reacts to a small push, but also to a shaking scooter.</small></label>
+      <label class="field"><span data-i18n="alarmDur">Duration</span>
+        <span class="num"><input type="number" min="5" max="300" step="5" data-key="alarm_dur"><em>s</em></span>
+        <small data-i18n="alarmDurHint">The alarm lasts this long after the last movement.</small></label>
+      <div class="btn-row"><button class="btn" type="button" id="alarmTest" data-i18n="alarmTest">Test alarm</button></div>
+    </div>
+  </section>
+
+  <!-- ===== Diagnosis ===== -->
+  <section class="pane" id="pane-diag" hidden>
+    <div class="card">
+      <h2 data-i18n="diagHealth">Health check</h2>
+      <ul class="checks" id="diagChecks"></ul>
+    </div>
+    <div class="grid cols">
+      <div class="card">
+        <h2 data-i18n="diagSystem">System</h2>
+        <dl class="kv" id="diagSystem"></dl>
+      </div>
+      <div class="card">
+        <h2 data-i18n="diagController">Motor controller</h2>
+        <dl class="kv" id="diagVesc"></dl>
+      </div>
+    </div>
+    <div class="card">
+      <h2 data-i18n="diagLog">Event log</h2>
+      <p class="hint" data-i18n="diagLogHint">The last events since the start of the VCU. The time is the time since the start.</p>
+      <ol class="event-log" id="diagLog"></ol>
+      <div class="btn-row">
+        <button class="btn" type="button" id="diagCopy" data-i18n="diagCopy">Copy report</button>
+        <span class="hint" id="diagState"></span>
       </div>
     </div>
   </section>
@@ -217,6 +304,16 @@
       </div>
     </div>
 
+    <h2 class="section-title" data-i18n="backupTitle">Backup</h2>
+    <div class="card">
+      <p data-i18n="backupText">Saves the drive modes, own profiles, shortcuts, regen and tuning values and the settings of this app (theme, language, units, dashboard, warnings) to a file. WiFi passwords and fingerprints are not included.</p>
+      <div class="btn-row">
+        <button class="btn" type="button" id="backupExport" data-i18n="backupExport">Export backup</button>
+        <button class="btn" type="button" id="backupImport" data-i18n="backupImport">Import backup</button>
+        <input type="file" id="backupFile" accept="application/json,.json" hidden>
+      </div>
+    </div>
+
     <h2 class="section-title" data-i18n="firmware">Firmware</h2>
     <div class="grid cols">
       <div class="card">
@@ -231,6 +328,20 @@
         <h3 data-i18n="fwUpdate">Firmware update</h3>
         <p data-i18n="fwUpdateText">Upload a new firmware.bin over WiFi.</p>
         <a class="btn" href="/ota" data-i18n="fwOpenUpdater">Open updater</a>
+      </div>
+      <div class="card" id="updateCard">
+        <h3 data-i18n="updTitle">Update check</h3>
+        <p data-i18n="updText">Asks GitHub for the newest release. This needs internet on your phone, which the VCU access point does not provide.</p>
+        <label class="field"><span data-i18n="updAuto">Check automatically</span>
+          <span class="switch"><input type="checkbox" id="updAuto"><i></i></span>
+          <small data-i18n="updAutoHint">At most once a day while the settings are open.</small></label>
+        <p id="updResult" class="upd-result" aria-live="polite"></p>
+        <pre class="upd-notes" id="updNotes" hidden></pre>
+        <div class="btn-row">
+          <button class="btn" type="button" id="updCheck" data-i18n="updCheck">Check now</button>
+          <a class="btn primary" id="updDownload" href="#" target="_blank" rel="noopener" hidden data-i18n="updDownload">Download firmware</a>
+          <a class="btn" id="updPage" href="#" target="_blank" rel="noopener" hidden data-i18n="updPage">Release page</a>
+        </div>
       </div>
     </div>
   </section>
