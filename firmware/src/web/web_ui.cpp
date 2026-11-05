@@ -170,6 +170,7 @@ static void handleState(AsyncWebServerRequest* request){
     }
     const VehicleControls::ControlState& ctl = v->getControlState();
     float maxKmh = v->curDriveMode ? v->curDriveMode->maxSpeed : 0;
+    if(v->valetActive) maxKmh = min(maxKmh, v->valetSpeedKmh); // The dial scale follows the valet limit
     float volt = fin(v->vesc.data.inpVoltage);
     float ibat = fin(v->vesc.data.avgInputCurrent);
     FingerprintReader* fp = v->fingerprint;
@@ -202,7 +203,8 @@ static void handleState(AsyncWebServerRequest* request){
         "\"odo\":%.2f,\"trkm\":%.2f,\"trwh\":%.1f,\"trs\":%lu,\"trmax\":%.1f,",
         fin(v->getOdoKm()), fin(v->getTripKm()), fin(v->getTripWh()), (unsigned long)v->getTripSeconds(), fin(v->getTripMaxKmh()));
     json += buf;
-    snprintf(buf, sizeof(buf), "\"alarm\":%d,\"alarms\":%lu,", v->alarmActive, (unsigned long)v->alarmCount);
+    snprintf(buf, sizeof(buf), "\"alarm\":%d,\"alarms\":%lu,\"valet\":%d,\"cruise\":%.0f,\"fprof\":%d,",
+        v->alarmActive, (unsigned long)v->alarmCount, v->valetActive, fin(v->getCruiseKmh()), v->fingerProfile);
     json += buf;
 
     json += "\"cells\":[";
@@ -213,7 +215,12 @@ static void handleState(AsyncWebServerRequest* request){
     json += "],";
 
     int8_t pid = v->getActiveProfile();
-    json += "\"pid\":" + String(pid) + ",\"pname\":" + jsonStr(pid >= 0 && v->curDriveMode ? v->curDriveMode->name : "") + ",";
+    bool isCustom = pid >= (int8_t)(VCU::NUMDRIVESUBMODES * VCU::NUMDRIVEMODES);
+    const char* pname = "";
+    if(isCustom) pname = v->customModes[pid - VCU::NUMDRIVESUBMODES * VCU::NUMDRIVEMODES].name; // Name of the profile
+    else if(pid >= 0 && v->curDriveMode) pname = v->curDriveMode->name;
+    json += "\"pid\":" + String(pid) + ",\"pname\":" + jsonStr(pname);
+    json += ",\"gname\":" + jsonStr(isCustom && v->curDriveMode ? v->curDriveMode->name : "") + ","; // Own name of the gear in an own profile
 
     snprintf(buf, sizeof(buf),
         "\"target\":%.1f,\"perr\":%.2f,\"ierr\":%.1f,\"derr\":%.2f,\"fpPresent\":%d,\"fp\":",
@@ -227,19 +234,28 @@ static void handleState(AsyncWebServerRequest* request){
 
 // ---------- API: drive mode configuration ----------
 
-static String modeJson(const VCU::DriveMode& d, bool custom){
+static String modeJson(const VCU::DriveMode& d){
     char buf[144];
     snprintf(buf, sizeof(buf), "{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d,\"crv\":%d,\"rmp\":%.1f,\"name\":",
         d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart, (int)lroundf(d.throttleCurve * 100.0f), d.throttleRamp);
     String json = buf;
     json += jsonStr(d.name);
-    if(custom){
-        snprintf(buf, sizeof(buf), ",\"en\":%d,\"combo\":\"", d.enabled);
-        json += buf;
-        json += VCU::shortcutToString(d.combo);
-        json += "\"";
-    }
     json += "}";
+    return json;
+}
+
+// An own profile: name, shortcut and its 3 gears
+static String customJson(const VCU::CustomProfile& p){
+    char buf[24];
+    snprintf(buf, sizeof(buf), "{\"en\":%d,\"name\":", p.enabled);
+    String json = buf;
+    json += jsonStr(p.name);
+    json += ",\"combo\":\"" + VCU::shortcutToString(p.combo) + "\",\"gears\":[";
+    for(uint8_t g = 0; g < VCU::NUMDRIVEMODES; g++){
+        if(g) json += ",";
+        json += modeJson(p.gears[g]);
+    }
+    json += "]}";
     return json;
 }
 
@@ -251,20 +267,24 @@ static void handleConfigGet(AsyncWebServerRequest* request){
         json += m ? ",[" : "[";
         for(uint8_t i = 0; i < VCU::NUMDRIVEMODES; i++){
             if(i) json += ",";
-            json += modeJson(v->driveModes[m][i], false);
+            json += modeJson(v->driveModes[m][i]);
         }
         json += "]";
     }
     json += "],\"custom\":[";
     for(uint8_t n = 0; n < VCU::NUMCUSTOMPROFILES; n++){
         if(n) json += ",";
-        json += modeJson(v->customModes[n], true);
+        json += customJson(v->customModes[n]);
     }
     json += "],\"masterCombo\":\"" + VCU::shortcutToString(v->masterCombo) + "\",";
     snprintf(buf, sizeof(buf), "\"comboGap\":%u,\"comboMinInputs\":%u,\"comboMaxInputs\":%u,\"maxSteps\":%u,", v->comboGapMs, VCU::COMBO_MIN_INPUTS, VCU::COMBO_MAX_INPUTS, VCU::SHORTCUT_MAX_STEPS);
     json += buf;
     snprintf(buf, sizeof(buf), "\"alarm\":{\"en\":%d,\"spd\":%.1f,\"dur\":%u},", v->alarmEnabled, v->alarmSpeedKmh, v->alarmSeconds);
     json += buf;
+    snprintf(buf, sizeof(buf), "\"valet\":{\"on\":%d,\"spd\":%.1f,\"cur\":%.0f},\"cruise\":{\"en\":%d,\"hold\":%.1f,\"min\":%.0f},",
+        v->valetActive, v->valetSpeedKmh, v->valetMaxCurrent, v->cruiseEnabled, v->cruiseHoldS, v->cruiseMinKmh);
+    json += buf;
+    json += "\"fmap\":\"" + v->fingerMapToString() + "\",";
     snprintf(buf, sizeof(buf), "\"pid\":{\"p\":%.2f,\"i\":%.2f,\"d\":%.2f,", v->speedP, v->speedI, v->speedD);
     json += buf;
     snprintf(buf, sizeof(buf), "\"ilim\":%.0f,\"ilimneg\":%.0f},", v->speedIlim, v->speedIlimneg);
@@ -285,8 +305,11 @@ static void handleConfigGet(AsyncWebServerRequest* request){
 enum ApplyResult { APPLY_UNKNOWN = 0, APPLY_OK = 1, APPLY_CONFLICT = 2 };
 
 // A profile that is switched off or removed must not stay active
-static void leaveProfile(VCU* v, const VCU::DriveMode* p){
-    if(v->curDriveMode != p) return;
+static void leaveProfile(VCU* v, int idx){
+    bool hit = v->activeCustom == idx || v->fingerProfile == idx;
+    if(v->activeCustom == idx) v->activeCustom = -1;
+    if(v->fingerProfile == idx) v->fingerProfile = -1;
+    if(!hit) return;
     VehicleControls::ControlState cs = v->getControlState();
     if(cs.mode) v->updateDriveMode(cs, v->masterMode ? 1 : 0);
     else v->curDriveMode = nullptr;
@@ -312,17 +335,28 @@ static ApplyResult applyConfigParam(VCU* v, const String& key, const String& val
     if(sscanf(key.c_str(), "m%d_%d_%7s", &set, &idx, field) == 3 && set >= 0 && set < VCU::NUMDRIVESUBMODES && idx >= 0 && idx < VCU::NUMDRIVEMODES){
         return setModeField(v->driveModes[set][idx], field, value) ? APPLY_OK : APPLY_UNKNOWN;
     }
-    // Custom profiles: c<slot>_<field>
+    // Gears of the own profiles: c<slot>_<gear>_<field>
+    int gear;
+    if(sscanf(key.c_str(), "c%d_%d_%7s", &idx, &gear, field) == 3 && idx >= 0 && idx < VCU::NUMCUSTOMPROFILES && gear >= 0 && gear < VCU::NUMDRIVEMODES){
+        return setModeField(v->customModes[idx].gears[gear], field, value) ? APPLY_OK : APPLY_UNKNOWN;
+    }
+    // Own profiles: c<slot>_<field>
     if(sscanf(key.c_str(), "c%d_%7s", &idx, field) == 2 && idx >= 0 && idx < VCU::NUMCUSTOMPROFILES){
-        VCU::DriveMode& p = v->customModes[idx];
+        VCU::CustomProfile& p = v->customModes[idx];
         if(!strcmp(field, "en")){
             if(f != 0){
                 p.enabled = true;
             }else{
-                leaveProfile(v, &p);
+                leaveProfile(v, idx);
+                v->dropFingerRules(idx);
                 p.enabled = false; // The slot is reset so it starts clean when it is added again
                 memset(&p.combo, 0, sizeof(p.combo));
                 p.name[0] = 0;
+                for(uint8_t g = 0; g < VCU::NUMDRIVEMODES; g++){
+                    memset(&p.gears[g], 0, sizeof(VCU::DriveMode));
+                    p.gears[g].maxCurrent = 20;
+                    p.gears[g].maxSpeed = 15;
+                }
             }
             return APPLY_OK;
         }
@@ -333,7 +367,8 @@ static ApplyResult applyConfigParam(VCU* v, const String& key, const String& val
             p.combo = sc;
             return APPLY_OK;
         }
-        return setModeField(p, field, value) ? APPLY_OK : APPLY_UNKNOWN;
+        if(!strcmp(field, "name")){ VCU::setProfileName(p.name, value.c_str()); return APPLY_OK; }
+        return APPLY_UNKNOWN;
     }
     if(key == "master_combo"){
         VCU::Shortcut sc;
@@ -345,6 +380,13 @@ static ApplyResult applyConfigParam(VCU* v, const String& key, const String& val
     if(key == "alarm_en"){ v->alarmEnabled = f != 0; return APPLY_OK; }
     if(key == "alarm_spd"){ v->alarmSpeedKmh = constrain(f, 0.3f, 10.0f); return APPLY_OK; }
     if(key == "alarm_dur"){ v->alarmSeconds = constrain((int)f, 5, 300); return APPLY_OK; }
+    if(key == "valet_on"){ v->setValet(f != 0); return APPLY_OK; }
+    if(key == "valet_spd"){ v->valetSpeedKmh = constrain(f, 3.0f, 40.0f); return APPLY_OK; }
+    if(key == "valet_cur"){ v->valetMaxCurrent = constrain(f, 3.0f, 100.0f); return APPLY_OK; }
+    if(key == "cruise_en"){ v->cruiseEnabled = f != 0; return APPLY_OK; }
+    if(key == "cruise_hold"){ v->cruiseHoldS = constrain(f, 1.5f, 10.0f); return APPLY_OK; }
+    if(key == "cruise_min"){ v->cruiseMinKmh = constrain(f, 5.0f, 30.0f); return APPLY_OK; }
+    if(key == "fmap"){ return v->setFingerMap(value.c_str()) ? APPLY_OK : APPLY_UNKNOWN; }
     if(key == "combo_gap"){ v->comboGapMs = constrain((int)f, 300, 3000); return APPLY_OK; }
     if(key == "pid_p"){ v->speedP = constrain(f, 0.0f, 2000.0f); return APPLY_OK; }
     if(key == "pid_i"){ v->speedI = constrain(f, 0.0f, 2000.0f); return APPLY_OK; }

@@ -49,8 +49,10 @@ VCU::VCU(VehicleControls& controls,FingerprintReader* fingerprint)
     masterCombo.type[1] = STEP_LEFT;     masterCombo.count[1] = 1;
     memset(customModes, 0, sizeof(customModes));
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
-        customModes[n].maxCurrent = 20;
-        customModes[n].maxSpeed = 15;
+        for(uint8_t g = 0;g<NUMDRIVEMODES;g++){
+            customModes[n].gears[g].maxCurrent = 20;
+            customModes[n].gears[g].maxSpeed = 15;
+        }
     }
     if(fingerprint){
         fingerprint->registerCallback([](int finger){instance->fpCb(finger);});
@@ -78,16 +80,27 @@ void VCU::saveSettings(){
     }
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
         String k = "CU" + String(n);
-        const DriveMode& p = customModes[n];
+        const CustomProfile& p = customModes[n];
         NVS.setInt(k + "EN",p.enabled ? 1 : 0,false);
-        NVS.setFloat(k + "CUR",p.maxCurrent,false);
-        NVS.setFloat(k + "SPD",p.maxSpeed,false);
-        NVS.setInt(k + "MOD",(p.currentMode ? 1 : 0) | (p.zeroStart ? 0b10 : 0),false);
         NVS.setString(k + "NAM",String(p.name),false);
         NVS.setString(k + "CMB",shortcutToString(p.combo),false);
-        NVS.setFloat(k + "CRV",p.throttleCurve,false);
-        NVS.setFloat(k + "RMP",p.throttleRamp,false);
+        for(uint8_t g = 0;g<NUMDRIVEMODES;g++){
+            String kg = k + "G" + String(g);
+            const DriveMode& d = p.gears[g];
+            NVS.setFloat(kg + "CUR",d.maxCurrent,false);
+            NVS.setFloat(kg + "SPD",d.maxSpeed,false);
+            NVS.setInt(kg + "MOD",(d.currentMode ? 1 : 0) | (d.zeroStart ? 0b10 : 0),false);
+            NVS.setString(kg + "NAM",String(d.name),false);
+            NVS.setFloat(kg + "CRV",d.throttleCurve,false);
+            NVS.setFloat(kg + "RMP",d.throttleRamp,false);
+        }
     }
+    NVS.setString("FMAP",fingerMapToString(),false);
+    NVS.setFloat("VLSPD",valetSpeedKmh,false);
+    NVS.setFloat("VLCUR",valetMaxCurrent,false);
+    NVS.setInt("CREN",cruiseEnabled ? 1 : 0,false);
+    NVS.setFloat("CRHLD",cruiseHoldS,false);
+    NVS.setFloat("CRMIN",cruiseMinKmh,false);
     NVS.setInt("ALEN",alarmEnabled ? 1 : 0,false);
     NVS.setFloat("ALSPD",alarmSpeedKmh,false);
     NVS.setInt("ALDUR",alarmSeconds,false);
@@ -125,20 +138,38 @@ void VCU::loadSettings(){
     }
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
         String k = "CU" + String(n);
-        DriveMode& p = customModes[n];
+        CustomProfile& p = customModes[n];
         p.enabled = NVS.getInt(k + "EN",0) != 0;
-        p.maxCurrent = NVS.getFloat(k + "CUR",p.maxCurrent);
-        p.maxSpeed = NVS.getFloat(k + "SPD",p.maxSpeed);
-        int16_t modeSetting = NVS.getInt(k + "MOD",0);
-        p.currentMode = (modeSetting & 0b1) != 0;
-        p.zeroStart = (modeSetting & 0b10) != 0;
         setProfileName(p.name,NVS.getString(k + "NAM","").c_str());
         if(!parseShortcut(NVS.getString(k + "CMB","").c_str(),p.combo)){
             memset(&p.combo,0,sizeof(p.combo));
         }
-        p.throttleCurve = constrain(NVS.getFloat(k + "CRV",0.0f),-1.0f,1.0f);
-        p.throttleRamp = constrain(NVS.getFloat(k + "RMP",0.0f),0.0f,5.0f);
+        // Older versions stored one setting for the whole profile (key without G). It becomes the default of all 3 gears.
+        float oldCur = NVS.getFloat(k + "CUR",p.gears[0].maxCurrent);
+        float oldSpd = NVS.getFloat(k + "SPD",p.gears[0].maxSpeed);
+        int16_t oldMod = NVS.getInt(k + "MOD",0);
+        float oldCrv = NVS.getFloat(k + "CRV",0.0f);
+        float oldRmp = NVS.getFloat(k + "RMP",0.0f);
+        for(uint8_t g = 0;g<NUMDRIVEMODES;g++){
+            String kg = k + "G" + String(g);
+            DriveMode& d = p.gears[g];
+            d.maxCurrent = NVS.getFloat(kg + "CUR",oldCur);
+            d.maxSpeed = NVS.getFloat(kg + "SPD",oldSpd);
+            int16_t modeSetting = NVS.getInt(kg + "MOD",oldMod);
+            d.currentMode = (modeSetting & 0b1) != 0;
+            d.zeroStart = (modeSetting & 0b10) != 0;
+            setProfileName(d.name,NVS.getString(kg + "NAM","").c_str());
+            d.throttleCurve = constrain(NVS.getFloat(kg + "CRV",oldCrv),-1.0f,1.0f);
+            d.throttleRamp = constrain(NVS.getFloat(kg + "RMP",oldRmp),0.0f,5.0f);
+        }
     }
+    if(!setFingerMap(NVS.getString("FMAP","").c_str())) fingerMapCount = 0;
+    valetActive = NVS.getInt("VLON",0) != 0;
+    valetSpeedKmh = constrain(NVS.getFloat("VLSPD",valetSpeedKmh),3.0f,40.0f);
+    valetMaxCurrent = constrain(NVS.getFloat("VLCUR",valetMaxCurrent),3.0f,100.0f);
+    cruiseEnabled = NVS.getInt("CREN",0) != 0;
+    cruiseHoldS = constrain(NVS.getFloat("CRHLD",cruiseHoldS),1.5f,10.0f);
+    cruiseMinKmh = constrain(NVS.getFloat("CRMIN",cruiseMinKmh),5.0f,30.0f);
     alarmEnabled = NVS.getInt("ALEN",1) != 0;
     alarmSpeedKmh = constrain(NVS.getFloat("ALSPD",alarmSpeedKmh),0.3f,10.0f);
     alarmSeconds = constrain((int)NVS.getInt("ALDUR",alarmSeconds),5,300);
@@ -339,6 +370,7 @@ void VCU::task(void * pvParameters){
         if(newControls.mode != curControlState.mode){
             if(newControls.mode == 0){ // Reset temporary modes when switching to 0
                 masterMode = false;
+                activeCustom = -1;
                 zerostart = false;
             }
             updateDriveMode(newControls,masterMode ? 1 : 0);
@@ -384,6 +416,7 @@ void VCU::task(void * pvParameters){
             // controls.currentDisplay.errors &= ~VCUERR_VESCNOK;
         }else{
             controls.currentDisplay.errors |= VCUERR_VESCNOK;
+            cancelCruise("VESC");
         }
         if(vesc.data.tempMosfet > warnTempMos || vesc.data.tempMotor > warnTempMot){
             controls.currentDisplay.errors |= VCUERR_VESCTEMP;
@@ -494,7 +527,9 @@ int8_t VCU::getActiveProfile(){
         }
     }
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
-        if(curDriveMode == &customModes[n]) return NUMDRIVESUBMODES*NUMDRIVEMODES + n;
+        for(uint8_t g = 0;g<NUMDRIVEMODES;g++){
+            if(curDriveMode == &customModes[n].gears[g]) return NUMDRIVESUBMODES*NUMDRIVEMODES + n;
+        }
     }
     return -1;
 }
@@ -630,19 +665,143 @@ void VCU::pushInput(uint8_t type, uint8_t arg, VehicleControls::ControlState& co
 void VCU::activateCustom(uint8_t slot, VehicleControls::ControlState& controls, bool noFingerprint){
     if(controls.mode == 0 || locked) return;
     if(!noFingerprint && !masterMode) return; // With a fingerprint reader only master fingers may use shortcuts
-    DriveMode& p = customModes[slot];
-    if(curDriveMode == &p){
-        updateDriveMode(controls,masterMode ? 1 : 0); // Same shortcut again: back to the normal mode
-    }else{
-        changeDriveMode(&p);
-    }
+    activeCustom = (activeCustom == (int8_t)slot) ? -1 : (int8_t)slot; // Same shortcut again: back to the normal modes
+    updateDriveMode(controls,masterMode ? 1 : 0);
+    if(activeCustom >= 0) logEvent("Profile %d on",slot + 1);
+    else logEvent("Profile %d off",slot + 1);
 }
 
 void VCU::updateDriveMode(VehicleControls::ControlState& newControls,uint8_t submode){
     if(newControls.mode == 0){
         return; // Should never be possible
     }
-    changeDriveMode(&driveModes[submode][newControls.mode-1]);
+    uint8_t gear = min<uint8_t>(newControls.mode,NUMDRIVEMODES) - 1; // The mode button picks the gear of every profile
+    if(activeCustom >= 0 && activeCustom < NUMCUSTOMPROFILES && customModes[activeCustom].enabled){
+        changeDriveMode(&customModes[activeCustom].gears[gear]); // Started by its shortcut
+        return;
+    }
+    if(submode == 0 && fingerProfile >= 0 && fingerProfile < NUMCUSTOMPROFILES && customModes[fingerProfile].enabled){
+        changeDriveMode(&customModes[fingerProfile].gears[gear]); // The finger that unlocked brings its own profile
+        return;
+    }
+    changeDriveMode(&driveModes[submode][gear]);
+}
+
+// ---------- Finger rules ----------
+
+bool VCU::setFingerMap(const char* text){
+    FingerRule tmp[FINGER_MAP_SIZE];
+    uint8_t n = 0;
+    const char* p = text;
+    while(p && *p){
+        int id = 0, prof = 0, used = 0;
+        if(sscanf(p, "%d:%d%n", &id, &prof, &used) != 2) return false;
+        if(id < 10 || id > 300 || prof < 0 || prof >= NUMCUSTOMPROFILES || n >= FINGER_MAP_SIZE) return false;
+        for(uint8_t i = 0;i<n;i++){
+            if(tmp[i].id == id) return false; // One rule per finger
+        }
+        tmp[n].id = id;
+        tmp[n].profile = prof;
+        n++;
+        p += used;
+        if(*p == ',') p++;
+        else if(*p) return false;
+    }
+    memcpy(fingerMap, tmp, sizeof(FingerRule) * n);
+    fingerMapCount = n;
+    return true;
+}
+
+String VCU::fingerMapToString(){
+    String r;
+    for(uint8_t i = 0;i<fingerMapCount;i++){
+        if(i) r += ',';
+        r += String(fingerMap[i].id) + ":" + String(fingerMap[i].profile);
+    }
+    return r;
+}
+
+void VCU::dropFingerRules(uint8_t profile){
+    uint8_t out = 0;
+    for(uint8_t i = 0;i<fingerMapCount;i++){
+        if(fingerMap[i].profile != profile) fingerMap[out++] = fingerMap[i];
+    }
+    fingerMapCount = out;
+    if(fingerProfile == (int8_t)profile) fingerProfile = -1;
+}
+
+// ---------- Valet mode ----------
+
+void VCU::setValet(bool on){
+    if(valetActive == on) return;
+    valetActive = on;
+    NVS.setInt("VLON", on ? 1 : 0, true); // Stored at once, so a restart does not end it
+    logEvent(on ? "Valet mode on" : "Valet mode off");
+}
+
+// ---------- Cruise control ----------
+
+// Controller gains in A per km/h (P) and A per km/h and second (I)
+static constexpr float CRUISE_KP = 1.5f;
+static constexpr float CRUISE_KI = 1.0f;
+static constexpr float CRUISE_HOLD_BAND = 0.04f;   // The throttle counts as steady inside this band
+static constexpr float CRUISE_CANCEL_BAND = 0.12f; // A larger change of the throttle ends cruise control
+static constexpr float CRUISE_MIN_THR = 0.15f;     // Not at an almost closed throttle
+static constexpr float CRUISE_MAX_DROP = 6.0f;     // km/h below the target: the rider takes over again
+
+void VCU::cancelCruise(const char* reason){
+    if(cruiseSpeed > 0) logEvent("Cruise off (%s)", reason);
+    cruiseSpeed = 0;
+    cruiseHoldSince = 0;
+}
+
+float VCU::updateCruise(float modeMaxSpeed, float modeMaxCurrent){
+    uint32_t now = millis();
+    float dt = lastCruiseMs ? min(0.1f,(now - lastCruiseMs) / 1000.0f) : 0.0f;
+    lastCruiseMs = now;
+    float thr = curControlState.throttle;
+
+    if(!cruiseEnabled || curControlState.specialmode){
+        cancelCruise(cruiseEnabled ? "walk" : "disabled");
+        return -1;
+    }
+
+    if(cruiseSpeed > 0){
+        cruiseSpeed = min(cruiseSpeed, modeMaxSpeed * 0.97f); // A lower limit (mode change, valet) lowers the target too
+        if(fabsf(thr - cruiseRefThr) > CRUISE_CANCEL_BAND){
+            cancelCruise("throttle");
+            return -1;
+        }
+        if(curSpeedKmh < cruiseSpeed - CRUISE_MAX_DROP){
+            cancelCruise("too slow");
+            return -1;
+        }
+        float err = cruiseSpeed - curSpeedKmh;
+        cruiseCurrent = constrain(cruiseCurrent + CRUISE_KI * err * dt, 0.0f, modeMaxCurrent);
+        return constrain(cruiseCurrent + CRUISE_KP * err, 0.0f, modeMaxCurrent);
+    }
+
+    // Not active: watch for a steady throttle
+    bool eligible = thr >= CRUISE_MIN_THR && curSpeedKmh >= cruiseMinKmh && !curControlState.brake;
+    if(!eligible){
+        cruiseHoldSince = 0;
+        return -1;
+    }
+    if(!cruiseHoldSince || fabsf(thr - cruiseRefThr) > CRUISE_HOLD_BAND){
+        cruiseRefThr = thr;
+        cruiseHoldSince = now;
+        return -1;
+    }
+    if(now - cruiseHoldSince >= (uint32_t)(cruiseHoldS * 1000.0f)){
+        float target = min(curSpeedKmh, modeMaxSpeed * 0.97f);
+        cruiseHoldSince = now;
+        if(target < cruiseMinKmh) return -1;
+        cruiseSpeed = target;
+        cruiseCurrent = constrain(lastCurrent, 0.0f, modeMaxCurrent); // Take over the current of the throttle without a jerk
+        logEvent("Cruise on at %.0f km/h", cruiseSpeed);
+        return cruiseCurrent;
+    }
+    return -1;
 }
 
 
@@ -654,6 +813,7 @@ void VCU::changeDriveMode(DriveMode* mode){
 }
 
 void VCU::fpCb(int finger){
+    activeCustom = -1; // Every finger read ends a profile that was started by its shortcut
     if(finger < 0){
         // Invalid finger
         // Serial.println("Invalid finger");
@@ -663,13 +823,25 @@ void VCU::fpCb(int finger){
     }else if(finger < 10){
         // Master finger
         Serial.println("Master finger");
+        fingerProfile = -1;
+        setValet(false); // Only a master finger ends the valet mode
         if(curControlState.mode != 0 && !locked){ // Do not enter master mode immediately
             masterMode = !masterMode;
         }
+        logEvent("Finger %d (master)", finger);
     }else{
         // Valid finger
         Serial.println("Valid finger");
         masterMode = false;
+        fingerProfile = -1;
+        for(uint8_t i = 0;i<fingerMapCount;i++){
+            if(fingerMap[i].id == finger && customModes[fingerMap[i].profile].enabled){
+                fingerProfile = fingerMap[i].profile;
+                break;
+            }
+        }
+        if(fingerProfile >= 0) logEvent("Finger %d, profile %d", finger, fingerProfile + 1);
+        else logEvent("Finger %d", finger);
     }
     updateDriveMode(curControlState,masterMode ? 1 : 0);
     // Serial.println(finger);
@@ -743,38 +915,56 @@ float VCU::updateSpeedScale(float wheelDiamMM,int poles){
 void VCU::updateMotor(){
     if(locked){
         thrRamped = 0;
+        cancelCruise("locked");
         vesc.setBrakeCurrent(lockCurrent);
         return;
     }
     if(!curControlState.connected || curControlState.mode == 0 || curDriveMode == nullptr || ((!zerostart && !curDriveMode->zeroStart) && (curSpeedKmh < minspeed))){
         thrRamped = 0;
+        cancelCruise("stopped");
         vesc.setCurrent(0);
         return;
     }
     float current = 0;
+    // Limits of the running mode. The valet mode lowers them for everybody.
+    float modeMaxSpeed = curDriveMode->maxSpeed, modeMaxCurrent = curDriveMode->maxCurrent;
+    if(valetActive){
+        modeMaxSpeed = min(modeMaxSpeed, valetSpeedKmh);
+        modeMaxCurrent = min(modeMaxCurrent, valetMaxCurrent);
+    }
     if(curControlState.brake){
         thrRamped = 0; // Start the ramp again after braking
+        cancelCruise("brake");
         updateBrakeCurrent(brakeCurrent); // Brake
         return;
     }else if(lastControlState.brake && !curControlState.brake){
         updateBrakeCurrent(0); // Do not brake
     }
     float thr = shapeThrottle(curControlState.throttle); // Ramp and curve of the running profile
+    // Cruise control keeps the speed while the throttle stays where it is
+    float cruiseA = updateCruise(modeMaxSpeed, modeMaxCurrent);
+    if(cruiseA >= 0){
+        speedIv = 0;
+        speedDv = 0;
+        updateCurrent(cruiseA);
+        lastCurrent = cruiseA;
+        return;
+    }
     // Drive
     if(curDriveMode->currentMode){
         // Current control mode
-        current = curDriveMode->maxCurrent * thr;
+        current = modeMaxCurrent * thr;
         static float speedLimCurrent; // Store last limited current
-        if(curSpeedKmh >= curDriveMode->maxSpeed*speedLimBegin){
+        if(curSpeedKmh >= modeMaxSpeed*speedLimBegin){
             double lastSpeedPv = speedPv;
-            speedPv = curDriveMode->maxSpeed-curSpeedKmh;
+            speedPv = modeMaxSpeed-curSpeedKmh;
             speedDv = speedPv-lastSpeedPv;
             if(speedLimCurrent < current || speedPv < 0){ // Only update I if less than demanded current
                 speedIv += speedPv;
             }
             speedIv = max(speedIlimneg,min(speedIlim,speedIv)); // Limit
             speedLimCurrent = (speedPv * speedP + speedIv * speedI + speedDv * speedD)*speedPIDscale;
-            float fadeT = min<float>(1.0f, (curSpeedKmh - curDriveMode->maxSpeed*speedLimBegin) / (curDriveMode->maxSpeed*(speedLimEnd-speedLimBegin)));
+            float fadeT = min<float>(1.0f, (curSpeedKmh - modeMaxSpeed*speedLimBegin) / (modeMaxSpeed*(speedLimEnd-speedLimBegin)));
             float fadedCurrent = current*(1.0f-fadeT) + speedLimCurrent*fadeT;
             current = min<float>(current, fadedCurrent);
         }
@@ -783,7 +973,7 @@ void VCU::updateMotor(){
 
     }else{
         // Speed control mode. Target speed set by throttle
-        float targetSpeed = thr * curDriveMode->maxSpeed;
+        float targetSpeed = thr * modeMaxSpeed;
         double lastSpeedPv = speedPv;
         speedPv = targetSpeed-curSpeedKmh;
         // speedDv = speedPv-lastSpeedPv; // Derivative of error
@@ -793,8 +983,8 @@ void VCU::updateMotor(){
 
         current = (speedPv * speedP + speedIv * speedI + speedDv * speedD)*speedPIDscale;
         
-        if(curSpeedKmh > curDriveMode->maxSpeed){
-            // current -= (curSpeedKmh-curDriveMode->maxSpeed) * 2;
+        if(curSpeedKmh > modeMaxSpeed){
+            // current -= (curSpeedKmh-modeMaxSpeed) * 2;
             // if(speedIv > 0){
             //     speedIv = speedIv / 2; // Fast decay
             // }
@@ -808,7 +998,7 @@ void VCU::updateMotor(){
         speedDv = 0;
     }        
   
-    current = max(minLim,min(current,curDriveMode->maxCurrent));
+    current = max(minLim,min(current,modeMaxCurrent));
     
     // Not braking. drive
     if(curControlState.throttle == 0.0f && offThrottleBrake && curSpeedKmh > minspeed && curControlState.mode != 0){
@@ -867,7 +1057,15 @@ void VCU::updateDisplayState(){
 void VCU::updateLights(){
     // Do effects
     if(!curLightState.overrideLights){
-        curLightState.brake = curControlState.brake;
+        // Brake light: flashes while the brake lever is pulled (about 4 Hz, starts with the light on)
+        static uint32_t brakeSinceMs = 0;
+        if(curControlState.brake){
+            if(!brakeSinceMs) brakeSinceMs = millis();
+            curLightState.brake = ((millis() - brakeSinceMs) / 125) % 2 == 0;
+        }else{
+            brakeSinceMs = 0;
+            curLightState.brake = false;
+        }
         curLightState.front = curControlState.light & 0x01;
         curLightState.rear = curControlState.light & 0x01;
 

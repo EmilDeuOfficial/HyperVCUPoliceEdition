@@ -184,8 +184,11 @@ function render(s) {
   /* The name of the running profile. Own names win over the default names. */
   let profile = t('dOff');
   if (s.mode) {
-    if (s.pname) profile = s.pname;
-    else if (s.pid >= 6) profile = t('profileDefault', { n: s.pid - 5 });
+    if (s.pid >= 6) {
+      /* Own profile: its name and the gear, for example "Sport, Gang 2" */
+      const own = s.pname || t('profileDefault', { n: s.pid - 5 });
+      profile = `${own}, ${s.gname || t('dMode', { n: s.mode })}`;
+    } else if (s.pname) profile = s.pname;
     else profile = t(s.master ? 'dMaster' : 'dMode', { n: s.mode });
   }
   mode.textContent = profile;
@@ -193,6 +196,9 @@ function render(s) {
   $('#chipMaster').hidden = !s.master;
   $('#chipZero').hidden = !s.zero;
   $('#chipLock').hidden = !s.locked;
+  $('#chipValet').hidden = !s.valet;
+  $('#chipCruise').hidden = !s.cruise;
+  if (s.cruise) setText('chipCruise', t('cruiseChip', { n: fmt(toSpeed(s.cruise), 0), u: speedUnit() }));
   $('#chipErr').hidden = !(s.err & 0x30) && !(s.fault > 0);
   $('#indL').classList.toggle('on', !!(s.ind & 1));
   $('#indR').classList.toggle('on', !!(s.ind & 2));

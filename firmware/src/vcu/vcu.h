@@ -193,6 +193,36 @@ public:
     bool alarmActive = false;
     uint32_t alarmCount = 0;     // Alarms since start
     void startAlarmTest();
+
+    // Finger rules: a regular finger (slot 10 and up) can start one of the own profiles. The profile stays
+    // active for every mode button position until another finger is read. Master fingers (slot 0 to 9) ignore the rules.
+    static constexpr uint8_t FINGER_MAP_SIZE = 8;
+    struct FingerRule{
+        uint16_t id;     // Fingerprint slot
+        uint8_t profile; // Own profile (index in customModes)
+    };
+    FingerRule fingerMap[FINGER_MAP_SIZE];
+    uint8_t fingerMapCount = 0;
+    int8_t fingerProfile = -1;  // Own profile of the finger that unlocked last, -1 none
+    // "12:0,13:2" means finger 12 starts own profile 0 and finger 13 own profile 2. Returns false for invalid text.
+    bool setFingerMap(const char* text);
+    String fingerMapToString();
+    void dropFingerRules(uint8_t profile); // A removed profile must not stay in the rules
+
+    // Valet mode: speed and current are capped for everybody. It stays after a restart and only the web
+    // interface or a master finger ends it.
+    bool valetActive = false;
+    float valetSpeedKmh = 15;
+    float valetMaxCurrent = 25;
+    void setValet(bool on);
+
+    // Cruise control: the throttle held steady for cruiseHoldS seconds above cruiseMinKmh keeps the speed.
+    // The brake lever or any change of the throttle ends it.
+    bool cruiseEnabled = false;
+    float cruiseHoldS = 3;
+    float cruiseMinKmh = 8;
+    float getCruiseKmh(){ return cruiseSpeed; } // 0 = not active
+
     float curBrakeA = 0;
     float brakeRamp = 15; // in A/s
     float curCurrent = 0;
@@ -249,8 +279,16 @@ public:
     // built in defaults of the normal modes before any saved setting is loaded.
     DriveMode stockModes[NUMDRIVEMODES];
 
-    // Own profiles. A profile runs after its shortcut (mode button presses + indicator) until the mode button is pressed again.
-    DriveMode customModes[NUMCUSTOMPROFILES];
+    // Own profiles. Every profile has 3 gears like the built in modes: the mode button picks the gear.
+    // A profile runs after its shortcut until the same shortcut is used again, the mode button is turned off or a finger is read.
+    struct CustomProfile{
+        bool enabled;               // false means the slot is unused
+        char name[24];              // Own name. Empty uses the default name of the web interface
+        Shortcut combo;             // The shortcut that starts the profile
+        DriveMode gears[NUMDRIVEMODES];
+    };
+    CustomProfile customModes[NUMCUSTOMPROFILES];
+    int8_t activeCustom = -1;       // Profile started by its shortcut, -1 none
 
     // Id of the running profile: 0-2 normal modes, 3-5 master modes, 6+ custom profiles, -1 none
     int8_t getActiveProfile();
@@ -344,6 +382,16 @@ protected:
     void updateAlarm();
     uint32_t alarmUntilMs = 0;
     bool alarmTest = false;
+
+    // Cruise control state
+    float cruiseSpeed = 0;        // Target speed, 0 = off
+    float cruiseCurrent = 0;      // Integral part of the controller in A
+    float cruiseRefThr = 0;       // Throttle position that is being held
+    uint32_t cruiseHoldSince = 0; // Since when the throttle stays at cruiseRefThr, 0 = not holding
+    uint32_t lastCruiseMs = 0;
+    void cancelCruise(const char* reason);
+    // Returns the cruise current while cruise control is on, or a negative number when it is off
+    float updateCruise(float modeMaxSpeed, float modeMaxCurrent);
 
     LogEntry eventLog[LOG_SIZE];
     uint8_t logNext = 0;   // Slot of the next entry

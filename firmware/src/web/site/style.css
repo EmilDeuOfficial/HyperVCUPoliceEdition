@@ -68,10 +68,11 @@ button, input, select { font: inherit; color: inherit; }
   align-items: center;
   justify-content: center;
   text-align: center;
+  font-weight: 600; /* the same weight as the primary button, so a button that turns green keeps its width */
 }
 .btn:hover { background: color-mix(in srgb, var(--panel-hi), var(--text) 8%); border-color: color-mix(in srgb, var(--line), var(--text) 18%); text-decoration: none; }
 .btn:active { transform: translateY(1px); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { background: color-mix(in srgb, var(--accent), #fff 16%); }
 .btn.danger { border-color: color-mix(in srgb, var(--red), var(--panel) 55%); color: color-mix(in srgb, var(--red), var(--text) 35%); }
 .btn.danger:hover { background: color-mix(in srgb, var(--red), var(--panel) 84%); }
@@ -110,6 +111,9 @@ body.dirty .app { padding-bottom: 6rem; }
 .brand { font: 700 1.5rem/1 var(--display); letter-spacing: .01em; margin: 0; }
 .brand small { font: 400 .85rem var(--body); color: var(--mute); margin-left: .5rem; }
 .app-head .spacer { flex: 1; }
+@media (max-width: 640px) { .brand { font-size: 1.2rem; line-height: 1.2; } }
+#pane-modes > .btn-row { margin: .7rem 0 1rem; }
+#groupCard { margin-bottom: 1rem; }
 
 .tabs {
   display: flex;
@@ -134,9 +138,10 @@ body.dirty .app { padding-bottom: 6rem; }
   cursor: pointer;
   white-space: nowrap;
   min-height: 44px;
+  font-weight: 600; /* the same weight for all tabs, so the selected one does not get wider and push the others */
 }
 .tab:hover { color: var(--text); }
-.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 
 /* Narrow screens: five tabs do not fit in one row, so they wrap into rows of equal buttons instead of scrolling out of sight */
 @media (max-width: 640px) {
@@ -181,9 +186,10 @@ body.dirty .app { padding-bottom: 6rem; }
   cursor: pointer;
   min-height: 44px;
   color: var(--mute);
+  font-weight: 600; /* the same weight for all buttons, so the selected one does not get wider and push the others */
 }
 .seg button + button { border-left: 1px solid var(--line); }
-.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .seg button.master[aria-pressed="true"] { background: var(--amber); color: #1a1200; }
 
 .field select {
@@ -213,6 +219,10 @@ body.dirty .app { padding-bottom: 6rem; }
 .steps .step-btn:disabled { opacity: .3; cursor: default; }
 .steps .step-btn svg { width: 18px; height: 18px; }
 .steps .spacer { flex: 1; }
+.fmap label { display: flex; align-items: center; gap: .5rem; color: var(--mute); font-size: .9rem; }
+.fmap input[type="number"] { width: 5rem; }
+.fmap select { flex: 1 1 9rem; }
+.fmap .step-btn { margin-left: auto; }
 .combo-note { margin: .2rem 0 .4rem; font-size: .85rem; color: var(--mute); }
 .combo-note.bad { color: var(--amber); }
 .combo-title { margin: .8rem 0 .2rem; color: var(--mute); font-size: .9rem; }
@@ -335,7 +345,7 @@ details.adv[open] summary { color: var(--text); }
 .checks .name { flex: 1; min-width: 0; }
 .checks em { font-style: normal; color: var(--mute); text-align: right; }
 .checks li.bad em { color: color-mix(in srgb, var(--red), var(--text) 45%); }
-#pane-diag > .card, #pane-diag > .grid { margin-bottom: 1rem; }
+#pane-diag > .card, #pane-diag > .grid, #pane-fingerprint > .card { margin-bottom: 1rem; }
 .event-log { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow: auto; font: .88rem/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .event-log li { display: flex; gap: .8rem; padding: .15rem 0; border-top: 1px solid var(--line); }
 .event-log li:first-child { border-top: 0; }
@@ -721,3 +731,8 @@ body.dash.is-offline .dash-main { opacity: .35; }
   .arc-fill, .tile .meter b, .toast, .savebar, .cell .bar i { transition: none; }
   .warn-pill.crit { animation: none; }
 }
+.odo-set { margin-top: 1.4rem; } /* space between the reset button and the odometer field */
+.gear-seg { display: flex; width: 100%; margin: .6rem 0 .2rem; }
+.gear-seg button { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* three equal buttons, a long gear name does not move the others */
+/* The shortcut cards use the whole width of the page */
+.combo-card, .mode-card.custom { grid-column: 1 / -1; }

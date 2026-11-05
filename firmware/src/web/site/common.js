@@ -280,7 +280,7 @@ function isNewer(remote, local) {
 async function fetchLatestRelease() {
   if (DEMO) {
     await new Promise(r => setTimeout(r, 400));
-    return { tag: 'v1.4', name: 'v1.4', url: 'https://github.com/' + UPDATE_REPO + '/releases/tag/v1.4', asset: '', notes: 'Demo release notes.\n- Example change', date: '2026-12-01T10:00:00Z' };
+    return { tag: 'v1.5', name: 'v1.5', url: 'https://github.com/' + UPDATE_REPO + '/releases/tag/v1.5', asset: '', notes: 'Demo release notes.\n- Example change', date: '2026-12-01T10:00:00Z' };
   }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 7000);
@@ -356,18 +356,19 @@ function toast(text, isError = false) {
 
 /* ---------- Demo data ---------- */
 
+function demoEmptyCustom() {
+  return { en: 0, name: '', combo: '', gears: [0, 1, 2].map(() => ({ cur: 20, spd: 15, cm: 0, zs: 0, name: '' })) };
+}
+
 const demoCfg = {
   modes: [
     [{ cur: 20, spd: 10, cm: 0, zs: 0, name: '' }, { cur: 30, spd: 15, cm: 0, zs: 0, name: '' }, { cur: 35, spd: 21, cm: 0, zs: 0, name: '' }],
     [{ cur: 20, spd: 21, cm: 1, zs: 1, name: '' }, { cur: 35, spd: 21, cm: 1, zs: 1, name: '' }, { cur: 50, spd: 40, cm: 1, zs: 1, name: '' }],
   ],
+  /* Every own profile has 3 gears */
   custom: [
-    { en: 1, name: 'Sport', cur: 40, spd: 25, cm: 1, zs: 1, combo: '7:4,5:1' },
-    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
-    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
-    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
-    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
-    { en: 0, name: '', cur: 20, spd: 15, cm: 0, zs: 0, combo: '' },
+    { en: 1, name: 'Sport', combo: '7:4,5:1', gears: [{ cur: 30, spd: 19, cm: 1, zs: 1, name: '' }, { cur: 40, spd: 25, cm: 1, zs: 1, name: '' }, { cur: 50, spd: 32, cm: 1, zs: 1, name: '' }] },
+    demoEmptyCustom(), demoEmptyCustom(), demoEmptyCustom(), demoEmptyCustom(), demoEmptyCustom(),
   ],
   masterCombo: '1:3,5:1', comboGap: 1500, comboMinInputs: 3, comboMaxInputs: 12, maxSteps: 6,
   pid: { p: 160, i: 2, d: 50, ilim: 500, ilimneg: -100 },
@@ -375,10 +376,13 @@ const demoCfg = {
   stock: [{ cur: 20, spd: 10, cm: 0, zs: 0 }, { cur: 30, spd: 15, cm: 0, zs: 0 }, { cur: 35, spd: 21, cm: 0, zs: 0 }],
 };
 /* Throttle curve (-100..100) and ramp (seconds) of every profile, and the theft alarm */
-for (const p of [...demoCfg.modes.flat(), ...demoCfg.custom, ...demoCfg.stock]) Object.assign(p, { crv: 0, rmp: 0 });
-demoCfg.custom[0].crv = 30;
-demoCfg.custom[0].rmp = 0.8;
+for (const p of [...demoCfg.modes.flat(), ...demoCfg.custom.flatMap(c => c.gears), ...demoCfg.stock]) Object.assign(p, { crv: 0, rmp: 0 });
+demoCfg.custom[0].gears[1].crv = 30;
+demoCfg.custom[0].gears[1].rmp = 0.8;
 demoCfg.alarm = { en: 1, spd: 0.5, dur: 15 };
+demoCfg.valet = { on: 0, spd: 15, cur: 25 };
+demoCfg.cruise = { en: 1, hold: 3, min: 8 };
+demoCfg.fmap = '12:0';
 let demoAlarmUntil = 0;
 
 /* Demo version of the clash check of the VCU: equal, or the start or end of another shortcut. */
@@ -424,6 +428,7 @@ function demoState() {
   const demoWarn = /[?&]warn(=|&|$)/.test(location.search); /* ?demo&warn shows some warnings */
   return {
     alarm: Date.now() < demoAlarmUntil, alarms: 0,
+    valet: demoCfg.valet.on, cruise: demoCfg.cruise.en && Math.floor(t / 30) % 2 ? 18 : 0, fprof: -1,
     odo: demoTrip.odo, trkm: demoTrip.km, trwh: demoTrip.wh, trs: Math.floor(demoTrip.s), trmax: demoTrip.max,
     up: Math.floor(t % 100000),
     vesc: true, bms: true, locked: false, master: false, zero: false, conn: true,
@@ -436,7 +441,7 @@ function demoState() {
     cells: Array.from({ length: 13 }, (_, i) => 3.9 + Math.sin(i + t / 9) * 0.01 - (100 - demoSoc) * 0.004 - (demoWarn && i === 4 ? 0.14 : 0)),
     fp: 'last:3', fpPresent: true,
     target: thr * demoCfg.modes[0][mode - 1].cur,
-    pid: Math.floor(t / 40) % 2 ? 6 : mode - 1, pname: Math.floor(t / 40) % 2 ? demoCfg.custom[0].name : '',
+    pid: Math.floor(t / 40) % 2 ? 6 : mode - 1, pname: Math.floor(t / 40) % 2 ? demoCfg.custom[0].name : '', gname: Math.floor(t / 40) % 2 && mode === 3 ? demoCfg.custom[0].gears[2].name : '',
     perr: 0.4, ierr: 12, derr: -0.1,
   };
 }
@@ -473,19 +478,27 @@ function demoApi(path, data) {
       demoTrip.odo = Number(data && data.km) || 0;
       return resolve({ ok: true });
     }
-    if (path === '/api/info') return resolve({ version: '1.3', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
+    if (path === '/api/info') return resolve({ version: '1.4', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
     if (path === '/api/config') {
       if (data) {
         for (const [k, v] of Object.entries(data)) {
           let m = /^alarm_(en|spd|dur)$/.exec(k);
           if (m) { demoCfg.alarm[m[1]] = +v; continue; }
+          m = /^valet_(on|spd|cur)$/.exec(k);
+          if (m) { demoCfg.valet[m[1]] = +v; continue; }
+          m = /^cruise_(en|hold|min)$/.exec(k);
+          if (m) { demoCfg.cruise[m[1]] = +v; continue; }
+          if (k === 'fmap') { demoCfg.fmap = String(v); continue; }
           m = /^m(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(k);
           if (m) { demoCfg.modes[+m[1]][+m[2]][m[3]] = m[3] === 'name' ? String(v) : +v; continue; }
-          m = /^c(\d)_(cur|spd|cm|zs|name|en|crv|rmp)$/.exec(k);
+          m = /^c(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(k);
+          if (m) { demoCfg.custom[+m[1]].gears[+m[2]][m[3]] = m[3] === 'name' ? String(v) : +v; continue; }
+          m = /^c(\d)_(name|en)$/.exec(k);
           if (m) {
             const p = demoCfg.custom[+m[1]];
-            if (m[2] === 'en' && +v === 0) Object.assign(p, { en: 0, name: '', combo: '' });
-            else p[m[2] === 'en' ? 'en' : m[2]] = m[2] === 'name' ? String(v) : +v;
+            if (m[2] === 'name') p.name = String(v);
+            else if (+v === 0) { demoCfg.fmap = demoCfg.fmap.split(',').filter(r => r && +r.split(':')[1] !== +m[1]).join(','); Object.assign(p, demoEmptyCustom()); }
+            else p.en = 1;
             continue;
           }
           m = /^c(\d)_combo$/.exec(k);

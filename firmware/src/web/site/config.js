@@ -14,8 +14,9 @@ const MODE_FIELDS = [
 function curvePath(crv) {
   const exp = Math.pow(2, crv / 100);
   const pts = [];
-  for (let i = 0; i <= 20; i++) {
-    const x = i / 20;
+  /* Many points, closer together near 0 where a sharp curve is steep, so the line stays smooth */
+  for (let i = 0; i <= 80; i++) {
+    const x = (i / 80) ** 2;
     pts.push(`${(x * 100).toFixed(1)},${(50 - Math.pow(x, exp) * 50).toFixed(1)}`);
   }
   return 'M' + pts.join(' L');
@@ -88,8 +89,8 @@ function profileFields(prefix, m) {
   return html;
 }
 
-function nameField(prefix, name, placeholder) {
-  return `<label class="text-field"><span>${t('profileName')}</span>
+function nameField(prefix, name, placeholder, label = 'profileName') {
+  return `<label class="text-field"><span>${t(label)}</span>
     <input type="text" maxlength="23" data-key="${prefix}name" value="${esc(name || '')}" placeholder="${esc(placeholder)}"></label>`;
 }
 
@@ -203,16 +204,72 @@ document.addEventListener('click', e => {
   commitCombo(id, steps);
 });
 
+const customGear = []; /* the gear that is shown in the card of each own profile */
+
+/* A new or empty own profile: 3 gears with the default values */
+const emptyCustom = () => ({ en: 0, name: '', combo: '', gears: [0, 1, 2].map(() => ({ cur: 20, spd: 15, cm: 0, zs: 0, crv: 0, rmp: 0, name: '' })) });
+
 function customCard(n, p) {
   const card = document.createElement('div');
   card.className = 'card mode-card custom';
   const fallback = t('profileDefault', { n: n + 1 });
+  const g = customGear[n] || 0;
+  const gearFallback = i => t('modeN', { n: i + 1 });
+  const seg = `<div class="seg gear-seg" role="group">${p.gears.map((gr, i) =>
+    `<button type="button" data-gear="${n}:${i}" aria-pressed="${i === g}">${esc(gr.name || gearFallback(i))}</button>`).join('')}</div>`;
   card.innerHTML = `<div class="card-head"><h3>${esc(p.name || fallback)}</h3>
     <button type="button" class="btn small danger" data-del="${n}">${t('deleteProfile')}</button></div>`
-    + nameField(`c${n}_`, p.name, fallback) + profileFields(`c${n}_`, p)
+    + nameField(`c${n}_`, p.name, fallback)
+    + seg
+    + nameField(`c${n}_${g}_`, p.gears[g].name, gearFallback(g), 'gearName') + profileFields(`c${n}_${g}_`, p.gears[g])
     + `<div class="combo-title">${t('comboTitle')}</div>` + comboEditor(n);
   return card;
 }
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-gear]');
+  if (!btn || !cfg) return;
+  const [n, g] = btn.dataset.gear.split(':').map(Number);
+  customGear[n] = g;
+  renderModes();
+});
+
+/* ---------- Names of the three profile groups ----------
+   The buttons above the profile cards (Normal, Master, My profiles) can be renamed. The names apply to this device. */
+
+const GROUP_KEYS = ['setNormal', 'setMaster', 'setCustom'];
+const GROUP_IDS = ['set-normal', 'set-master', 'set-custom'];
+let groupOpen = false;
+
+function loadGroups() {
+  let s = [];
+  try { s = JSON.parse(lsGet('groups') || '[]'); } catch (e) { /* use the default names */ }
+  return GROUP_KEYS.map((_, i) => (Array.isArray(s) && typeof s[i] === 'string' ? s[i].replace(/[\u0000-\u001f]/g, '').trim().slice(0, 20) : ''));
+}
+let groupNames = loadGroups();
+const groupName = i => groupNames[i] || t(GROUP_KEYS[i]);
+
+function renderGroups() {
+  GROUP_IDS.forEach((id, i) => {
+    $('#' + id).textContent = groupName(i);
+    $('#groupLbl' + i).textContent = t(GROUP_KEYS[i]);
+    const input = $(`[data-group="${i}"]`);
+    input.placeholder = t(GROUP_KEYS[i]);
+    if (document.activeElement !== input) input.value = groupNames[i];
+  });
+  $('#groupCard').hidden = !groupOpen;
+  $('#groupEdit').textContent = t(groupOpen ? 'groupRenameDone' : 'groupRename');
+  $('#groupEdit').setAttribute('aria-expanded', String(groupOpen));
+}
+
+$('#groupEdit').addEventListener('click', () => { groupOpen = !groupOpen; renderGroups(); });
+document.addEventListener('input', e => {
+  const input = e.target.closest('[data-group]');
+  if (!input) return;
+  groupNames[Number(input.dataset.group)] = input.value.trim().slice(0, 20);
+  lsSet('groups', JSON.stringify(groupNames));
+  GROUP_IDS.forEach((id, i) => { $('#' + id).textContent = groupName(i); });
+});
 
 function renderModes() {
   if (!cfg) return;
@@ -222,7 +279,7 @@ function renderModes() {
   else host.replaceChildren(...cfg.modes[activeSet].map((m, i) => modeCard(activeSet, i, m)));
   if (activeSet === 1) {
     const card = document.createElement('div');
-    card.className = 'card mode-card master';
+    card.className = 'card mode-card master combo-card';
     card.innerHTML = `<h3>${t('masterComboTitle')}</h3><p>${t('masterComboHint')}</p>` + comboEditor('master');
     host.appendChild(card);
   }
@@ -236,6 +293,8 @@ function renderModes() {
   $('#set-normal').setAttribute('aria-pressed', String(activeSet === 0));
   $('#set-master').setAttribute('aria-pressed', String(activeSet === 1));
   $('#set-custom').setAttribute('aria-pressed', String(activeSet === 2));
+  renderGroups();
+  renderFmap();
 }
 
 function fillStatic() {
@@ -244,6 +303,10 @@ function fillStatic() {
     pid_p: cfg.pid.p, pid_i: cfg.pid.i, pid_d: cfg.pid.d, pid_ilim: cfg.pid.ilim, pid_ilimneg: cfg.pid.ilimneg,
   };
   Object.assign(v, { alarm_en: cfg.alarm.en, alarm_spd: cfg.alarm.spd, alarm_dur: cfg.alarm.dur });
+  Object.assign(v, {
+    valet_on: cfg.valet.on, valet_spd: cfg.valet.spd, valet_cur: cfg.valet.cur,
+    cruise_en: cfg.cruise.en, cruise_hold: cfg.cruise.hold, cruise_min: cfg.cruise.min,
+  });
   for (const [k, val] of Object.entries(v)) {
     const el = $(`[data-key="${k}"]`);
     if (!el) continue;
@@ -271,8 +334,14 @@ function rememberSetting(key, value) {
   if (m) { cfg.modes[+m[1]][+m[2]][m[3]] = m[3] === 'name' ? String(value) : Number(value); return; }
   m = /^alarm_(en|spd|dur)$/.exec(key);
   if (m) { cfg.alarm[m[1]] = Number(value); return; }
-  m = /^c(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(key);
-  if (m) { cfg.custom[+m[1]][m[2]] = m[2] === 'name' ? String(value) : Number(value); return; }
+  m = /^valet_(on|spd|cur)$/.exec(key);
+  if (m) { cfg.valet[m[1]] = Number(value); return; }
+  m = /^cruise_(en|hold|min)$/.exec(key);
+  if (m) { cfg.cruise[m[1]] = Number(value); return; }
+  m = /^c(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(key);
+  if (m) { cfg.custom[+m[1]].gears[+m[2]][m[3]] = m[3] === 'name' ? String(value) : Number(value); return; }
+  m = /^c(\d)_name$/.exec(key);
+  if (m) { cfg.custom[+m[1]].name = String(value); return; }
   m = /^pid_(p|i|d|ilim|ilimneg)$/.exec(key);
   if (m) { cfg.pid[m[1]] = Number(value); return; }
   m = /^brk_(reg|off|ramp)$/.exec(key);
@@ -331,10 +400,10 @@ $('#comboGap').addEventListener('change', async e => {
 $('#addProfile').addEventListener('click', async () => {
   const n = cfg.custom.findIndex(p => !p.en);
   if (n < 0) { toast(t('profilesFull'), true); return; }
-  const data = { [`c${n}_en`]: 1, [`c${n}_cur`]: 20, [`c${n}_spd`]: 15, [`c${n}_cm`]: 0, [`c${n}_zs`]: 0 };
   try {
-    await api('/api/config', data);
-    Object.assign(cfg.custom[n], { en: 1, cur: 20, spd: 15, cm: 0, zs: 0, name: '', combo: '' });
+    await api('/api/config', { [`c${n}_en`]: 1 }); /* the VCU starts the 3 gears with 20 A and 15 km/h */
+    cfg.custom[n] = { ...emptyCustom(), en: 1 };
+    customGear[n] = 0;
     setDirty(true);
     renderModes();
     toast(t('profileAdded'));
@@ -349,7 +418,8 @@ document.addEventListener('click', async e => {
   const n = Number(btn.dataset.del);
   try {
     await api('/api/config', { [`c${n}_en`]: 0 });
-    Object.assign(cfg.custom[n], { en: 0, name: '', combo: '' });
+    cfg.custom[n] = emptyCustom();
+    cfg.fmap = (fmapParse(cfg.fmap) || []).filter(r => r.p !== n).map(r => `${r.id}:${r.p}`).join(','); /* the VCU drops the rules of a deleted profile */
     setDirty(true);
     renderModes();
     toast(t('profileDeleted'));
@@ -693,11 +763,22 @@ $('#tripReset').addEventListener('click', async () => {
   }
 });
 
+/* The Apply button turns green (like the other main buttons) as soon as the number differs from the current odometer */
+let odoShown = '';
+function markOdoChanged() {
+  const v = $('#odoInput').value;
+  const n = parseFloat(v);
+  $('#odoSave').classList.toggle('primary', v !== odoShown && Number.isFinite(n) && n >= 0);
+}
+$('#odoInput').addEventListener('input', markOdoChanged);
+
 $('#odoSave').addEventListener('click', async () => {
   const shown = parseFloat($('#odoInput').value);
   if (!Number.isFinite(shown) || shown < 0) return;
   try {
     await api('/api/odo', { km: fromSpeed(shown).toFixed(2) }); /* the VCU counts in km */
+    odoShown = $('#odoInput').value;
+    markOdoChanged();
     toast(t('odoDone'));
   } catch (err) {
     toast(t('applyFail'), true);
@@ -718,14 +799,17 @@ function buildBackup() {
     created: new Date().toISOString(),
     vcu: {
       modes: cfg.modes.map(set => set.map(m => pick(m, ['cur', 'spd', 'cm', 'zs', 'crv', 'rmp', 'name']))),
-      custom: cfg.custom.map(p => pick(p, ['en', 'name', 'cur', 'spd', 'cm', 'zs', 'crv', 'rmp', 'combo'])),
+      custom: cfg.custom.map(p => ({ ...pick(p, ['en', 'name', 'combo']), gears: p.gears.map(g => pick(g, ['cur', 'spd', 'cm', 'zs', 'crv', 'rmp', 'name'])) })),
       alarm: pick(cfg.alarm, ['en', 'spd', 'dur']),
+      valet: pick(cfg.valet, ['spd', 'cur']), /* whether valet mode is on is not part of a backup */
+      cruise: pick(cfg.cruise, ['en', 'hold', 'min']),
+      fmap: cfg.fmap,
       masterCombo: cfg.masterCombo,
       comboGap: cfg.comboGap,
       pid: pick(cfg.pid, ['p', 'i', 'd']),
       brake: pick(cfg.brake, ['reg', 'off', 'ramp']),
     },
-    web: { theme: loadTheme(), units, lang: currentLang, dash: loadDash(), warn: loadWarn() },
+    web: { theme: loadTheme(), units, lang: currentLang, dash: loadDash(), warn: loadWarn(), groups: groupNames },
   };
 }
 
@@ -768,7 +852,12 @@ function backupToParams(v) {
     if (!p || typeof p !== 'object') return;
     flag(`c${n}_en`, p.en);
     if (p.en) {
-      fields(`c${n}_`, p);
+      name(`c${n}_name`, p.name);
+      /* Backups of version 1.3 and older have one set of values per profile: it is used for all 3 gears */
+      for (let g = 0; g < 3; g++) {
+        const src = Array.isArray(p.gears) ? p.gears[g] : p;
+        if (src && typeof src === 'object') fields(`c${n}_${g}_`, src);
+      }
       if (isCombo(p.combo)) combos[`c${n}_combo`] = p.combo;
     }
   });
@@ -780,6 +869,17 @@ function backupToParams(v) {
     num('alarm_spd', v.alarm.spd, 0.3, 10);
     num('alarm_dur', v.alarm.dur, 5, 300);
   }
+  if (v.valet && typeof v.valet === 'object') {
+    num('valet_spd', v.valet.spd, 3, 40);
+    num('valet_cur', v.valet.cur, 3, 100);
+  }
+  if (v.cruise && typeof v.cruise === 'object') {
+    flag('cruise_en', v.cruise.en);
+    num('cruise_hold', v.cruise.hold, 1.5, 10);
+    num('cruise_min', v.cruise.min, 5, 30);
+  }
+  /* Finger rules come last: they refer to the profiles above */
+  if (typeof v.fmap === 'string' && fmapParse(v.fmap, slots)) body.fmap = v.fmap;
   if (isCombo(v.masterCombo) || v.masterCombo === '') combos.master_combo = v.masterCombo;
   return { body, combos };
 }
@@ -792,6 +892,9 @@ function normalizeCfg(c) {
   c.comboMaxInputs = c.comboMaxInputs || 12;
   c.maxSteps = c.maxSteps || 6;
   c.alarm = c.alarm || { en: 1, spd: 0.5, dur: 15 };
+  c.valet = c.valet || { on: 0, spd: 15, cur: 25 };
+  c.cruise = c.cruise || { en: 0, hold: 3, min: 8 };
+  c.fmap = c.fmap || '';
   return c;
 }
 
@@ -819,6 +922,7 @@ async function importBackup(file) {
   if (w.theme) { lsSet('theme', JSON.stringify(w.theme)); theme = loadTheme(); updateTheme(); renderColors(); }
   if (w.dash) { lsSet('dash', JSON.stringify(w.dash)); dash = loadDash(); saveDash(dash); renderDash(); renderCardList(); }
   if (w.warn) { lsSet('warn', JSON.stringify(w.warn)); warn = loadWarn(); saveWarn(warn); renderWarnRules(); }
+  if (Array.isArray(w.groups)) { lsSet('groups', JSON.stringify(w.groups)); groupNames = loadGroups(); renderGroups(); }
   if (w.units) { setUnits(w.units); $('#units').value = units; }
   if (w.lang && I18N[w.lang]) { setLang(w.lang); $('#lang').value = currentLang; }
   try {
@@ -839,6 +943,78 @@ $('#backupFile').addEventListener('change', async e => {
   const file = e.target.files[0];
   e.target.value = ''; /* the same file can be chosen again */
   if (file) await importBackup(file);
+});
+
+/* ---------- Finger rules ----------
+   A regular finger (slot 10 and up) starts one of the own profiles. The setting is one text like "12:0,13:2". */
+
+const FMAP_MAX = 8;
+
+/* "12:0,13:2" to [{ id, p }]. Returns null when the text is not valid. */
+function fmapParse(text, slots = cfg ? cfg.custom.length : 6) {
+  if (text === '') return [];
+  if (!/^\d+:\d+(,\d+:\d+)*$/.test(text)) return null;
+  const rules = text.split(',').map(s => { const [id, p] = s.split(':').map(Number); return { id, p }; });
+  const ids = new Set();
+  for (const r of rules) {
+    if (r.id < 10 || r.id > 300 || r.p >= slots || ids.has(r.id)) return null;
+    ids.add(r.id);
+  }
+  return rules.length <= FMAP_MAX ? rules : null;
+}
+
+function renderFmap() {
+  const list = $('#fmapList');
+  if (!list || !cfg) return;
+  const rules = fmapParse(cfg.fmap) || [];
+  const profiles = cfg.custom.map((p, n) => ({ p, n })).filter(x => x.p.en);
+  list.innerHTML = rules.map((r, i) => `<li data-i="${i}">
+      <label><span>${t('fpRulesSlot')}</span><input type="number" min="10" max="300" step="1" value="${r.id}" data-fm="id"></label>
+      <select data-fm="p" aria-label="${t('comboTitle')}">${profiles.map(({ p, n }) =>
+        `<option value="${n}"${n === r.p ? ' selected' : ''}>${esc(p.name || t('profileDefault', { n: n + 1 }))}</option>`).join('')}</select>
+      <button type="button" class="step-btn" data-fm-del title="${t('fpRulesRemove')}" aria-label="${t('fpRulesRemove')}">${ICON_X}</button>
+    </li>`).join('');
+  const note = $('#fmapNote');
+  note.textContent = !profiles.length ? t('fpRulesNoProfile') : !rules.length ? t('fpRulesNone') : '';
+  note.hidden = !note.textContent;
+  $('#fmapAdd').disabled = !profiles.length || rules.length >= FMAP_MAX;
+}
+
+async function commitFmap(rules) {
+  const text = rules.map(r => `${r.id}:${r.p}`).join(',');
+  if (fmapParse(text) === null) { toast(t('fpRulesInvalid'), true); renderFmap(); return; }
+  try {
+    await api('/api/config', { fmap: text });
+    cfg.fmap = text;
+    setDirty(true);
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+  renderFmap();
+}
+
+const fmapFromDom = () => $$('#fmapList li').map(li => ({
+  id: Math.round(Number($('[data-fm="id"]', li).value)),
+  p: Number($('[data-fm="p"]', li).value),
+}));
+
+document.addEventListener('change', e => {
+  if (e.target.closest('[data-fm]')) commitFmap(fmapFromDom());
+});
+document.addEventListener('click', e => {
+  const del = e.target.closest('[data-fm-del]');
+  if (!del) return;
+  const rules = fmapFromDom();
+  rules.splice(Number(del.closest('li').dataset.i), 1);
+  commitFmap(rules);
+});
+$('#fmapAdd').addEventListener('click', () => {
+  const first = cfg.custom.findIndex(p => p.en);
+  if (first < 0) return;
+  const rules = fmapFromDom();
+  let id = 10;
+  while (rules.some(r => r.id === id)) id++;
+  commitFmap([...rules, { id, p: first }]);
 });
 
 /* ---------- Theft alarm ---------- */
@@ -1052,8 +1228,8 @@ function renderState(s) {
   setText('s-ibat', fmt(s.ibat, 1) + ' A');
   setText('s-imot', fmt(s.imot, 1) + ' A');
   setText('s-duty', fmt(s.duty * 100, 0) + ' %');
-  setText('s-tmot', fmt(s.tmot, 0) + ' °C (' + t('warnAt', { n: fmt(s.tmotWarn, 0) }) + ')');
-  setText('s-tfet', fmt(s.tfet, 0) + ' °C (' + t('warnAt', { n: fmt(s.tfetWarn, 0) }) + ')');
+  setText('s-tmot', fmt(s.tmot, 0) + ' °C');
+  setText('s-tfet', fmt(s.tfet, 0) + ' °C');
   setText('s-fault', String(s.fault));
 
   setText('s-bms', t(s.bms ? 'connected' : 'notAvailable'));
@@ -1082,7 +1258,10 @@ function renderState(s) {
   setText('s-trwh', fmt(trip.wh, 0) + ' Wh');
   setText('s-trcons', trip.cons === null ? '-' : fmt(trip.cons, 1) + ' ' + consUnit());
   setText('s-odo', fmt(trip.odo, 1) + ' ' + distUnit());
-  if (document.activeElement !== $('#odoInput')) $('#odoInput').value = trip.odo.toFixed(1);
+  if (document.activeElement !== $('#odoInput') && !$('#odoSave').classList.contains('primary')) {
+    odoShown = trip.odo.toFixed(1);
+    $('#odoInput').value = odoShown; /* a number that was typed but not applied yet stays */
+  }
 
   const active = evalWarnings(s, warn);
   $('#statusWarnList').replaceChildren(...(active.length ? active : [{ level: 'ok', text: t('warnNone') }]).map(w => {
@@ -1097,6 +1276,8 @@ function renderState(s) {
   setText('s-master', yesNo(s.master));
   setText('s-zero', yesNo(s.zero));
   setText('s-locked', yesNo(s.locked));
+  setText('s-valet', yesNo(s.valet));
+  setText('s-cruise', s.cruise ? t('cruiseChip', { n: fmt(toSpeed(s.cruise), 0), u: speedUnit() }) : t('off'));
   setText('s-thr', fmt(s.thr * 100, 0) + ' %');
   setText('s-brake', t(s.brake ? 'pulled' : 'released'));
   setText('s-up', t('uptimeValue', { h: Math.floor(s.up / 3600), m: Math.floor((s.up % 3600) / 60) }));

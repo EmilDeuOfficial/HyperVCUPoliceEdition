@@ -2,7 +2,7 @@
 
 A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmware that drives a VESC motor controller and keeps the original display and controls.
 
-![Version](https://img.shields.io/badge/version-v1.3-brightgreen)
+![Version](https://img.shields.io/badge/version-v1.4-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-ESP32--S3-blue)
 ![Framework](https://img.shields.io/badge/framework-PlatformIO%20%2B%20Arduino-lightgrey)
 ![Scooter](https://img.shields.io/badge/scooter-Joyor%20T6E-orange)
@@ -29,11 +29,14 @@ A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmwa
 - **Backup** - Export and import all settings of the VCU and of the app as one file
 - **Throttle Curve and Ramp** - Per mode: how the throttle lever turns into power (soft to sharp) and how fast the power builds up
 - **Theft Alarm** - While locked, the lights flash when the wheel turns, and an open dashboard warns the phone. Sensitivity and duration are adjustable
+- **Finger Profiles** - A regular finger can start one of your own profiles, for example a low speed limit for a child
+- **Valet Mode** - Caps speed and current for everybody when you lend the scooter. Stays on after a restart, a master finger or the web interface ends it
+- **Cruise Control** - Hold the throttle steady and the scooter keeps the speed. Off by default
 - **Diagnosis** - Health check, system data, VESC fault names and an event log with a report you can copy
 - **Update Check** - Shows when a newer release is on GitHub
 - **Home Screen App** - Manifest and icons so the dashboard opens full screen from the home screen
 - **Stock Button** - One click sets a drive mode to the behavior of the original T6E controller
-- **Own Profiles** - Rename modes, add up to 6 own profiles and start them with freely built shortcuts (mode button, indicators, light, brake, walk, full throttle in any order)
+- **Own Profiles** - Rename modes, add up to 6 own profiles, each with 3 gears, and start them with freely built shortcuts (mode button, indicators, light, brake, walk, full throttle in any order)
 - **6 Languages** - English, Deutsch, Español, Français, Русский, 中文
 - **Custom Theme** - Accent, limit, background, card and text colors, with presets
 - **Dashboard Layout** - Show or hide and reorder cards, speedometer size, columns, speed scale marks on or off, km/h or mph
@@ -77,7 +80,7 @@ Each drive mode has its own card with max current, max speed, current/speed cont
 
 **Stock** on a mode card sets that mode to the original controller behavior: speed limited, the throttle sets the speed and the scooter needs a kick to start. The values are the built in defaults of the normal modes (`stockModes` in `vcu.h`).
 
-**Names and own profiles:** Every mode can be renamed. The name also shows on the dashboard. Under **My profiles** you can add up to 6 own profiles with their own settings and a shortcut on the scooter.
+**Names and own profiles:** Every mode can be renamed. The name also shows on the dashboard. Under **My profiles** you can add up to 6 own profiles. Every profile has a name, a shortcut on the scooter and 3 gears with their own settings and names; the mode button (1 to 3) picks the gear, like in the built in modes. The three groups above the cards (Normal profile, Master profile, My profiles) can be renamed with the **Rename** button.
 
 **Shortcuts:** A shortcut is a list of steps. Every step is an input that is repeated 1 to 9 times, and you decide the order, the number of steps and whether an input is used at all. Available inputs:
 
@@ -91,7 +94,7 @@ Each drive mode has its own card with max current, max speed, current/speed cont
 | Walk button | The walk button is pressed |
 | Full throttle | The throttle goes to the end |
 
-Example: mode button 4 times, then brake lever once. Every input must follow the previous one within the pause that is set under the shortcuts (default 1.5 s). A shortcut needs at least 3 inputs in total (at most 12) so it does not trigger by accident, and two shortcuts cannot be equal or the start or end of each other. A profile runs until the mode button is pressed again. The same shortcut once more also goes back to the normal mode.
+Example: mode button 4 times, then brake lever once. Every input must follow the previous one within the pause that is set under the shortcuts (default 1.5 s). A shortcut needs at least 3 inputs in total (at most 12) so it does not trigger by accident, and two shortcuts cannot be equal or the start or end of each other. A profile stays active while the mode button picks its gear. It ends when the same shortcut is used again, when the mode button is turned off or when a finger is read.
 
 The shortcut that toggles the master modes is also editable (default: mode button 3 times, then left indicator) and can be turned off by removing all steps. It only works without a fingerprint reader. With a fingerprint reader the shortcuts of own profiles only work in master mode, so they cannot be used to get around the lock or the child modes.
 
@@ -142,6 +145,18 @@ Every drive mode and every own profile has a **Throttle curve** (slider with a p
 ### Theft Alarm
 
 With a fingerprint reader the scooter is locked until a finger is scanned. While it is locked, the VCU watches the wheel speed. When the wheel turns faster than the set trigger speed (default 0.5 km/h), the headlight, brake light, rear light and indicators flash fast for the set time (default 15 s after the last movement). The event is written to the event log. An open dashboard (the phone must reach the VCU over WiFi) shows a red theft alarm warning and can vibrate or beep, switchable under **Dashboard > Warnings**. **Fingerprint > Theft alarm** has the switch, the trigger speed, the duration and a test button. There is no siren: the VCU has no buzzer output.
+
+### Finger Profiles
+
+Under **Fingerprint > Finger profiles** a regular finger (slot 10 and up) can be linked to one of your own profiles (up to 8 rules). When that finger unlocks the scooter, the profile is used for every position of the mode button until another finger is read. Use it for a child: give the profile a low max speed and max current. A master finger (slot 0 to 9) ignores the rules and uses the master modes as before. Shortcuts of own profiles still need a master finger, so a regular finger cannot leave its profile. A wrong finger read does not change the profile. Deleting a profile removes its rules.
+
+### Valet Mode
+
+**Fingerprint > Valet mode** caps the speed and the motor current of every mode, for example when you lend the scooter. The dashboard shows a chip and the speedometer scale follows the limit. The state is stored at once and survives a restart. A master finger or the switch in the web interface ends it (without a fingerprint reader the master shortcut counts as a master finger). The limits are saved with **Save to flash** like other settings.
+
+### Cruise Control
+
+**Drive modes > Cruise control** (off by default). When the throttle stays steady (within 4 %) for the hold time (default 3 s) and the speed is above the minimum (default 8 km/h), the VCU keeps that speed (at most 97 % of the mode limit) with a small controller that only drives, it never brakes. The dashboard shows the target speed. Cruise control ends when the brake lever is pulled, when the throttle changes by more than 12 %, when the speed drops 6 km/h below the target, in walk mode and when the VESC connection is lost. The controller gains are fixed in the firmware (1.5 A per km/h and 1 A per km/h and second) and were not tested on a real scooter yet: try it on an empty road first.
 
 ### Diagnosis
 
@@ -384,17 +399,34 @@ Scheme `MAJOR.MINOR`:
 | MAJOR | Incompatible change, for example a settings layout that has to be configured again |
 | MINOR | Every other release: new features and bug fixes |
 
-The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.3`, build `ab543e8`, `2026-11-03`). A revision ending in `-dirty` means the build contained uncommitted changes.
+The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.4`, build `ab543e8`, `2026-11-03`). A revision ending in `-dirty` means the build contained uncommitted changes.
 
 To release:
 
 1. Change `VERSION_MAJOR` and `VERSION_MINOR` in `version.h`
 2. Add an entry to the changelog below
-3. Commit and tag it: `git tag v1.4`
+3. Commit and tag it: `git tag v1.5`
 
 ---
 
 ## Changelog
+
+### v1.4
+- Every own profile has 3 gears (mode button 1 to 3) with their own limits, curve, ramp and name. Settings of older versions are copied into all 3 gears. The dashboard shows the profile and the gear, for example "Sport, Gang 2"
+- The title of the web interface is Hyper VCU Police Edition
+- Finger profiles: a regular finger starts one of your own profiles (for example a child profile with a speed limit)
+- Valet mode with its own max speed and current, switched in the web interface or ended by a master finger
+- Cruise control: hold the throttle steady to keep the speed
+- The three profile groups are called Normal profile, Master profile and My profiles and can be renamed (stored on the device, part of the backup). German calls the built in modes Gang 1 to 3
+- The shortcut cards (master modes and own profiles) use the whole width of the page
+- Fix: all tabs, segmented buttons (including the 3 gears of a profile) and buttons have the same font weight, so the selected or highlighted one no longer changes its width and pushes the others
+- The Apply button of the odometer turns into the accent color as soon as the number is changed, and there is more space above it
+- The brake light flashes (about 4 Hz) while the brake lever is pulled, it used to stay on. This is a guess at the pattern of the original controller
+- Status: the motor and controller temperature no longer show the warning limit
+- Fix: the throttle curve plot is smooth for sharp curves
+- Fix: spacing between the cards on the Fingerprint tab
+- Event log: every finger read is logged
+- `c<slot>_<gear>_<field>` settings for the gears of own profiles (`c<slot>_name`, `_en` and `_combo` stay per profile), `gname` in `/api/state`, `valet_on`, `valet_spd`, `valet_cur`, `cruise_en`, `cruise_hold`, `cruise_min` and `fmap` settings, `valet`, `cruise` and `fprof` in `/api/state`, backup includes the new settings
 
 ### v1.3
 - Trip counter and odometer: distance, riding time, average and top speed, energy and consumption. Stored in flash while standing, trip reset and odometer setting in the app
