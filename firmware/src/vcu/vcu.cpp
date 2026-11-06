@@ -26,6 +26,10 @@ static String curveKey(uint8_t set, uint8_t idx){
 static String rampKey(uint8_t set, uint8_t idx){
     return "TR" + String(set) + String(idx);
 }
+// NVS key of "field weakening off" of a built in mode
+static String fwKey(uint8_t set, uint8_t idx){
+    return "FW" + String(set) + String(idx);
+}
 
 const String nvsKey_P = "PID_P";
 const String nvsKey_I = "PID_I";
@@ -76,6 +80,7 @@ void VCU::saveSettings(){
             NVS.setString(nameKey(m,i),String(driveModes[m][i].name),false);
             NVS.setFloat(curveKey(m,i),driveModes[m][i].throttleCurve,false);
             NVS.setFloat(rampKey(m,i),driveModes[m][i].throttleRamp,false);
+            NVS.setInt(fwKey(m,i),driveModes[m][i].fwOff ? 1 : 0,false);
         }
     }
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
@@ -93,6 +98,7 @@ void VCU::saveSettings(){
             NVS.setString(kg + "NAM",String(d.name),false);
             NVS.setFloat(kg + "CRV",d.throttleCurve,false);
             NVS.setFloat(kg + "RMP",d.throttleRamp,false);
+            NVS.setInt(kg + "FWO",d.fwOff ? 1 : 0,false);
         }
     }
     NVS.setString("FMAP",fingerMapToString(),false);
@@ -134,6 +140,7 @@ void VCU::loadSettings(){
             setProfileName(driveModes[m][i].name,NVS.getString(nameKey(m,i),"").c_str());
             driveModes[m][i].throttleCurve = constrain(NVS.getFloat(curveKey(m,i),0.0f),-1.0f,1.0f);
             driveModes[m][i].throttleRamp = constrain(NVS.getFloat(rampKey(m,i),0.0f),0.0f,5.0f);
+            driveModes[m][i].fwOff = NVS.getInt(fwKey(m,i),0) != 0;
         }
     }
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
@@ -161,6 +168,7 @@ void VCU::loadSettings(){
             setProfileName(d.name,NVS.getString(kg + "NAM","").c_str());
             d.throttleCurve = constrain(NVS.getFloat(kg + "CRV",oldCrv),-1.0f,1.0f);
             d.throttleRamp = constrain(NVS.getFloat(kg + "RMP",oldRmp),0.0f,5.0f);
+            d.fwOff = NVS.getInt(kg + "FWO",0) != 0;
         }
     }
     if(!setFingerMap(NVS.getString("FMAP","").c_str())) fingerMapCount = 0;
@@ -412,6 +420,7 @@ void VCU::task(void * pvParameters){
         // Errstates:
         controls.currentDisplay.errors = 0;
         if(vescOk){
+            updateFieldWeakening();
             updateMotor();
             // controls.currentDisplay.errors &= ~VCUERR_VESCNOK;
         }else{
@@ -739,6 +748,57 @@ void VCU::setValet(bool on){
     logEvent(on ? "Valet mode on" : "Valet mode off");
 }
 
+// ---------- Field weakening per gear ----------
+
+// Sends COMM_SET_MCCONF_TEMP with the limits read from the VESC and only the max duty changed. The VESC library has no
+// function for it, so the packet is built here. Nothing is stored in the VESC, a restart of the VESC drops the change.
+void VCU::sendTempDuty(float maxDuty){
+    uint8_t payload[48];
+    int32_t i = 0;
+    payload[i++] = COMM_SET_MCCONF_TEMP;
+    payload[i++] = 0; // store: no
+    payload[i++] = 0; // forward to CAN: no
+    payload[i++] = 0; // acknowledge: no
+    payload[i++] = 0; // divide by controllers: no
+    buffer_append_float32_auto(payload,mcconf.l_current_min_scale,&i);
+    buffer_append_float32_auto(payload,mcconf.l_current_max_scale,&i);
+    buffer_append_float32_auto(payload,mcconf.l_min_erpm,&i);
+    buffer_append_float32_auto(payload,mcconf.l_max_erpm,&i);
+    buffer_append_float32_auto(payload,mcconf.l_min_duty,&i);
+    buffer_append_float32_auto(payload,maxDuty,&i);
+    buffer_append_float32_auto(payload,mcconf.l_watt_min,&i);
+    buffer_append_float32_auto(payload,mcconf.l_watt_max,&i);
+
+    uint8_t frame[64];
+    int n = 0;
+    uint16_t crc = crc16(payload,i);
+    frame[n++] = 2;
+    frame[n++] = i;
+    memcpy(frame + n,payload,i);
+    n += i;
+    frame[n++] = (uint8_t)(crc >> 8);
+    frame[n++] = (uint8_t)(crc & 0xFF);
+    frame[n++] = 3;
+    VESC_SERIAL.write(frame,n);
+}
+
+void VCU::updateFieldWeakening(){
+    if(!fwAvailable || curDriveMode == nullptr) return; // Without a running gear the last state stays
+    int8_t want = curDriveMode->fwOff ? 0 : 1;
+    if(fwApplied == -1 && want == 1) return; // Nothing was changed yet: the VESC keeps its own settings
+    uint32_t now = millis();
+    bool changed = want != fwApplied;
+    if(changed ? (now - fwLastSendMs < 300) : (now - fwLastSendMs < 5000)) return; // A lost packet is repeated every 5 s
+    float maxDuty = mcconf.l_max_duty;
+    if(want == 0){
+        maxDuty = min(maxDuty,constrain(mcconf.foc_fw_duty_start * 0.98f,0.3f,1.0f)); // Just below the start of field weakening
+    }
+    sendTempDuty(maxDuty);
+    fwLastSendMs = now;
+    fwApplied = want;
+    if(changed) logEvent(want ? "Field weakening on" : "Field weakening off");
+}
+
 // ---------- Cruise control ----------
 
 // Controller gains in A per km/h (P) and A per km/h and second (I)
@@ -899,7 +959,10 @@ bool VCU::setupVesc(){
         if(mcconf.l_temp_fet_start > 0)     warnTempMos = mcconf.l_temp_fet_start + ((mcconf.l_temp_fet_end - mcconf.l_temp_fet_start) * 0.25);
         if(mcconf.si_wheel_diameter > 0)    wheelDiamMM = mcconf.si_wheel_diameter * 1000;
         if(mcconf.si_motor_poles > 0)       poles = mcconf.si_motor_poles;
-        
+        // The switch for field weakening per gear only works with FOC and a field weakening current set up in the VESC
+        fwAvailable = mcconf.motor_type == MOTOR_TYPE_FOC && mcconf.foc_fw_current_max > 0.1f && mcconf.foc_fw_duty_start > 0.3f && mcconf.foc_fw_duty_start < 1.0f;
+        fwApplied = -1; // A restarted VESC has lost the temporary duty limit
+
     }
     rpmToKmh = updateSpeedScale(wheelDiamMM,poles);
     return gotFw && gotMcConf;

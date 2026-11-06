@@ -357,7 +357,7 @@ function toast(text, isError = false) {
 /* ---------- Demo data ---------- */
 
 function demoEmptyCustom() {
-  return { en: 0, name: '', combo: '', gears: [0, 1, 2].map(() => ({ cur: 20, spd: 15, cm: 0, zs: 0, name: '' })) };
+  return { en: 0, name: '', combo: '', gears: [0, 1, 2].map(() => ({ cur: 20, spd: 15, cm: 0, zs: 0, fw: 1, name: '' })) };
 }
 
 const demoCfg = {
@@ -376,7 +376,7 @@ const demoCfg = {
   stock: [{ cur: 20, spd: 10, cm: 0, zs: 0 }, { cur: 30, spd: 15, cm: 0, zs: 0 }, { cur: 35, spd: 21, cm: 0, zs: 0 }],
 };
 /* Throttle curve (-100..100) and ramp (seconds) of every profile, and the theft alarm */
-for (const p of [...demoCfg.modes.flat(), ...demoCfg.custom.flatMap(c => c.gears), ...demoCfg.stock]) Object.assign(p, { crv: 0, rmp: 0 });
+for (const p of [...demoCfg.modes.flat(), ...demoCfg.custom.flatMap(c => c.gears), ...demoCfg.stock]) Object.assign(p, { crv: 0, rmp: 0, fw: 1 });
 demoCfg.custom[0].gears[1].crv = 30;
 demoCfg.custom[0].gears[1].rmp = 0.8;
 demoCfg.alarm = { en: 1, spd: 0.5, dur: 15 };
@@ -428,7 +428,7 @@ function demoState() {
   const demoWarn = /[?&]warn(=|&|$)/.test(location.search); /* ?demo&warn shows some warnings */
   return {
     alarm: Date.now() < demoAlarmUntil, alarms: 0,
-    valet: demoCfg.valet.on, cruise: demoCfg.cruise.en && Math.floor(t / 30) % 2 ? 18 : 0, fprof: -1,
+    valet: demoCfg.valet.on, cruise: demoCfg.cruise.en && Math.floor(t / 30) % 2 ? 18 : 0, fprof: -1, fwOk: 1, fwLim: 0,
     odo: demoTrip.odo, trkm: demoTrip.km, trwh: demoTrip.wh, trs: Math.floor(demoTrip.s), trmax: demoTrip.max,
     up: Math.floor(t % 100000),
     vesc: true, bms: true, locked: false, master: false, zero: false, conn: true,
@@ -489,9 +489,9 @@ function demoApi(path, data) {
           m = /^cruise_(en|hold|min)$/.exec(k);
           if (m) { demoCfg.cruise[m[1]] = +v; continue; }
           if (k === 'fmap') { demoCfg.fmap = String(v); continue; }
-          m = /^m(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(k);
+          m = /^m(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp|fw)$/.exec(k);
           if (m) { demoCfg.modes[+m[1]][+m[2]][m[3]] = m[3] === 'name' ? String(v) : +v; continue; }
-          m = /^c(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(k);
+          m = /^c(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp|fw)$/.exec(k);
           if (m) { demoCfg.custom[+m[1]].gears[+m[2]][m[3]] = m[3] === 'name' ? String(v) : +v; continue; }
           m = /^c(\d)_(name|en)$/.exec(k);
           if (m) {

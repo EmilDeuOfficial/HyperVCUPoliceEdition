@@ -203,8 +203,8 @@ static void handleState(AsyncWebServerRequest* request){
         "\"odo\":%.2f,\"trkm\":%.2f,\"trwh\":%.1f,\"trs\":%lu,\"trmax\":%.1f,",
         fin(v->getOdoKm()), fin(v->getTripKm()), fin(v->getTripWh()), (unsigned long)v->getTripSeconds(), fin(v->getTripMaxKmh()));
     json += buf;
-    snprintf(buf, sizeof(buf), "\"alarm\":%d,\"alarms\":%lu,\"valet\":%d,\"cruise\":%.0f,\"fprof\":%d,",
-        v->alarmActive, (unsigned long)v->alarmCount, v->valetActive, fin(v->getCruiseKmh()), v->fingerProfile);
+    snprintf(buf, sizeof(buf), "\"alarm\":%d,\"alarms\":%lu,\"valet\":%d,\"cruise\":%.0f,\"fprof\":%d,\"fwOk\":%d,\"fwLim\":%d,",
+        v->alarmActive, (unsigned long)v->alarmCount, v->valetActive, fin(v->getCruiseKmh()), v->fingerProfile, v->fwAvailable, v->isFwLimited());
     json += buf;
 
     json += "\"cells\":[";
@@ -236,8 +236,8 @@ static void handleState(AsyncWebServerRequest* request){
 
 static String modeJson(const VCU::DriveMode& d){
     char buf[144];
-    snprintf(buf, sizeof(buf), "{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d,\"crv\":%d,\"rmp\":%.1f,\"name\":",
-        d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart, (int)lroundf(d.throttleCurve * 100.0f), d.throttleRamp);
+    snprintf(buf, sizeof(buf), "{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d,\"crv\":%d,\"rmp\":%.1f,\"fw\":%d,\"name\":",
+        d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart, (int)lroundf(d.throttleCurve * 100.0f), d.throttleRamp, d.fwOff ? 0 : 1);
     String json = buf;
     json += jsonStr(d.name);
     json += "}";
@@ -293,8 +293,8 @@ static void handleConfigGet(AsyncWebServerRequest* request){
     json += buf;
     for(uint8_t i = 0; i < VCU::NUMDRIVEMODES; i++){
         const VCU::DriveMode& d = v->stockModes[i];
-        snprintf(buf, sizeof(buf), "%s{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d,\"crv\":%d,\"rmp\":%.1f}", i ? "," : "", d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart,
-            (int)lroundf(d.throttleCurve * 100.0f), d.throttleRamp);
+        snprintf(buf, sizeof(buf), "%s{\"cur\":%.1f,\"spd\":%.1f,\"cm\":%d,\"zs\":%d,\"crv\":%d,\"rmp\":%.1f,\"fw\":%d}", i ? "," : "", d.maxCurrent, d.maxSpeed, d.currentMode, d.zeroStart,
+            (int)lroundf(d.throttleCurve * 100.0f), d.throttleRamp, d.fwOff ? 0 : 1);
         json += buf;
     }
     json += "]}";
@@ -323,6 +323,7 @@ static bool setModeField(VCU::DriveMode& d, const char* field, const String& val
     if(!strcmp(field, "zs")){ d.zeroStart = f != 0; return true; }
     if(!strcmp(field, "crv")){ d.throttleCurve = constrain(f / 100.0f, -1.0f, 1.0f); return true; }
     if(!strcmp(field, "rmp")){ d.throttleRamp = constrain(f, 0.0f, 5.0f); return true; }
+    if(!strcmp(field, "fw")){ d.fwOff = f == 0; return true; }
     if(!strcmp(field, "name")){ VCU::setProfileName(d.name, value.c_str()); return true; }
     return false;
 }

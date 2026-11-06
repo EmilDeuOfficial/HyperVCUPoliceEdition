@@ -31,6 +31,7 @@ A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmwa
 - **Theft Alarm** - While locked, the lights flash when the wheel turns, and an open dashboard warns the phone. Sensitivity and duration are adjustable
 - **Finger Profiles** - A regular finger can start one of your own profiles, for example a low speed limit for a child
 - **Valet Mode** - Caps speed and current for everybody when you lend the scooter. Stays on after a restart, a master finger or the web interface ends it
+- **Field Weakening Switch** - Per gear: field weakening on (as set in the VESC) or off (the gear stays just below its start)
 - **Cruise Control** - Hold the throttle steady and the scooter keeps the speed. Off by default
 - **Diagnosis** - Health check, system data, VESC fault names and an event log with a report you can copy
 - **Update Check** - Shows when a newer release is on GitHub
@@ -153,6 +154,10 @@ Under **Fingerprint > Finger profiles** a regular finger (slot 10 and up) can be
 ### Valet Mode
 
 **Fingerprint > Valet mode** caps the speed and the motor current of every mode, for example when you lend the scooter. The dashboard shows a chip and the speedometer scale follows the limit. The state is stored at once and survives a restart. A master finger or the switch in the web interface ends it (without a fingerprint reader the master shortcut counts as a master finger). The limits are saved with **Save to flash** like other settings.
+
+### Field Weakening per Gear
+
+Every gear (the built in modes and the gears of own profiles) has a **Field weakening** switch. On is the default and changes nothing: the VESC uses field weakening as set up in the VESC Tool. Off limits the max duty of the VESC to 98 % of its field weakening start duty while that gear is running, so the gear never enters field weakening (the top speed stays at the base speed of the motor). The VCU sends this as a temporary VESC setting (`COMM_SET_MCCONF_TEMP`, nothing is written to the VESC flash, a restart of the VESC drops it and the VCU sends it again) and repeats it every 5 s. It needs FOC and a field weakening current in the VESC config. Otherwise the switch has no effect and the Drive modes tab says so. Field weakening itself is still set up in the VESC Tool, the VCU only switches it per gear.
 
 ### Cruise Control
 
@@ -417,6 +422,7 @@ To release:
 - Finger profiles: a regular finger starts one of your own profiles (for example a child profile with a speed limit)
 - Valet mode with its own max speed and current, switched in the web interface or ended by a master finger
 - Cruise control: hold the throttle steady to keep the speed
+- Field weakening switch per gear (on = as set in the VESC, off = the gear stays below the start of field weakening, sent as a temporary VESC setting)
 - The three profile groups are called Normal profile, Master profile and My profiles and can be renamed (stored on the device, part of the backup). German calls the built in modes Gang 1 to 3
 - The shortcut cards (master modes and own profiles) use the whole width of the page
 - Fix: all tabs, segmented buttons (including the 3 gears of a profile) and buttons have the same font weight, so the selected or highlighted one no longer changes its width and pushes the others
@@ -426,7 +432,7 @@ To release:
 - Fix: the throttle curve plot is smooth for sharp curves
 - Fix: spacing between the cards on the Fingerprint tab
 - Event log: every finger read is logged
-- `c<slot>_<gear>_<field>` settings for the gears of own profiles (`c<slot>_name`, `_en` and `_combo` stay per profile), `gname` in `/api/state`, `valet_on`, `valet_spd`, `valet_cur`, `cruise_en`, `cruise_hold`, `cruise_min` and `fmap` settings, `valet`, `cruise` and `fprof` in `/api/state`, backup includes the new settings
+- `c<slot>_<gear>_<field>` settings for the gears of own profiles (`c<slot>_name`, `_en` and `_combo` stay per profile), `gname` in `/api/state`, `fw` field of every gear (`m<set>_<mode>_fw`, `c<slot>_<gear>_fw`), `fwOk` and `fwLim` in `/api/state`, `valet_on`, `valet_spd`, `valet_cur`, `cruise_en`, `cruise_hold`, `cruise_min` and `fmap` settings, `valet`, `cruise` and `fprof` in `/api/state`, backup includes the new settings
 
 ### v1.3
 - Trip counter and odometer: distance, riding time, average and top speed, energy and consumption. Stored in flash while standing, trip reset and odometer setting in the app

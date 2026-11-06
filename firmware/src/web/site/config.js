@@ -8,6 +8,7 @@ const MODE_FIELDS = [
   { key: 'zs', label: 'zeroStart', type: 'sw', hint: 'zeroStartHint' },
   { key: 'crv', label: 'throttleCurve', type: 'curve', hint: 'throttleCurveHint' },
   { key: 'rmp', label: 'throttleRamp', unit: 's', type: 'num', min: 0, max: 5, step: 0.1, hint: 'throttleRampHint' },
+  { key: 'fw', label: 'fieldWeak', type: 'sw', hint: 'fieldWeakHint' },
 ];
 
 /* Plot of the throttle curve: throttle in, power out. The exponent is 2^(curve/100), as in the VCU. */
@@ -330,7 +331,7 @@ function setDirty(d) {
 /* Keeps the local copy of the mode settings in sync with what was sent to the VCU. */
 function rememberSetting(key, value) {
   if (!cfg) return;
-  let m = /^m(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(key);
+  let m = /^m(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp|fw)$/.exec(key);
   if (m) { cfg.modes[+m[1]][+m[2]][m[3]] = m[3] === 'name' ? String(value) : Number(value); return; }
   m = /^alarm_(en|spd|dur)$/.exec(key);
   if (m) { cfg.alarm[m[1]] = Number(value); return; }
@@ -338,7 +339,7 @@ function rememberSetting(key, value) {
   if (m) { cfg.valet[m[1]] = Number(value); return; }
   m = /^cruise_(en|hold|min)$/.exec(key);
   if (m) { cfg.cruise[m[1]] = Number(value); return; }
-  m = /^c(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp)$/.exec(key);
+  m = /^c(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp|fw)$/.exec(key);
   if (m) { cfg.custom[+m[1]].gears[+m[2]][m[3]] = m[3] === 'name' ? String(value) : Number(value); return; }
   m = /^c(\d)_name$/.exec(key);
   if (m) { cfg.custom[+m[1]].name = String(value); return; }
@@ -798,8 +799,8 @@ function buildBackup() {
     version: $('#fw-version').textContent,
     created: new Date().toISOString(),
     vcu: {
-      modes: cfg.modes.map(set => set.map(m => pick(m, ['cur', 'spd', 'cm', 'zs', 'crv', 'rmp', 'name']))),
-      custom: cfg.custom.map(p => ({ ...pick(p, ['en', 'name', 'combo']), gears: p.gears.map(g => pick(g, ['cur', 'spd', 'cm', 'zs', 'crv', 'rmp', 'name'])) })),
+      modes: cfg.modes.map(set => set.map(m => pick(m, ['cur', 'spd', 'cm', 'zs', 'crv', 'rmp', 'fw', 'name']))),
+      custom: cfg.custom.map(p => ({ ...pick(p, ['en', 'name', 'combo']), gears: p.gears.map(g => pick(g, ['cur', 'spd', 'cm', 'zs', 'crv', 'rmp', 'fw', 'name'])) })),
       alarm: pick(cfg.alarm, ['en', 'spd', 'dur']),
       valet: pick(cfg.valet, ['spd', 'cur']), /* whether valet mode is on is not part of a backup */
       cruise: pick(cfg.cruise, ['en', 'hold', 'min']),
@@ -841,6 +842,7 @@ function backupToParams(v) {
     flag(prefix + 'zs', m.zs);
     num(prefix + 'crv', m.crv, -100, 100);
     num(prefix + 'rmp', m.rmp, 0, 5);
+    if (m.fw !== undefined) flag(prefix + 'fw', m.fw); /* backups of older versions have no such value */
     name(prefix + 'name', m.name);
   };
   (Array.isArray(v.modes) ? v.modes : []).slice(0, 2).forEach((set, si) => {
@@ -1277,6 +1279,7 @@ function renderState(s) {
   setText('s-zero', yesNo(s.zero));
   setText('s-locked', yesNo(s.locked));
   setText('s-valet', yesNo(s.valet));
+  $('#fwNote').hidden = !!s.fwOk || !s.vesc; /* the switch of a gear only works with FOC and field weakening in the VESC */
   setText('s-cruise', s.cruise ? t('cruiseChip', { n: fmt(toSpeed(s.cruise), 0), u: speedUnit() }) : t('off'));
   setText('s-thr', fmt(s.thr * 100, 0) + ' %');
   setText('s-brake', t(s.brake ? 'pulled' : 'released'));

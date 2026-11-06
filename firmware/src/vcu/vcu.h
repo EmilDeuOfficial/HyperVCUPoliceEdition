@@ -112,6 +112,7 @@ public:
         Shortcut combo;         // Custom profiles only: the shortcut that starts the profile
         float throttleCurve;    // -1 (sharp, full power early) .. 0 (linear) .. +1 (soft, power builds up late)
         float throttleRamp;     // Seconds the throttle needs to go from 0 to full. 0 = no ramp
+        bool fwOff;             // true keeps this mode below the start of field weakening. false (default) leaves it to the VESC.
     };
 
     // Short history of what happened (connections, faults, lock, alarm) for the diagnosis page
@@ -222,6 +223,8 @@ public:
     float cruiseHoldS = 3;
     float cruiseMinKmh = 8;
     float getCruiseKmh(){ return cruiseSpeed; } // 0 = not active
+    bool fwAvailable = false;                   // The VESC runs FOC with field weakening set up, so the switch of a gear has an effect
+    bool isFwLimited(){ return fwApplied == 0; }
 
     float curBrakeA = 0;
     float brakeRamp = 15; // in A/s
@@ -382,6 +385,13 @@ protected:
     void updateAlarm();
     uint32_t alarmUntilMs = 0;
     bool alarmTest = false;
+
+    // Field weakening per gear: a mode with fwOff limits the duty (temporary VESC setting, not stored in the VESC)
+    // to just below the start of field weakening. Nothing is sent for modes that leave it on.
+    void updateFieldWeakening();
+    void sendTempDuty(float maxDuty);
+    int8_t fwApplied = -1;        // -1 nothing sent since the VESC connected, 0 limited, 1 normal
+    uint32_t fwLastSendMs = 0;
 
     // Cruise control state
     float cruiseSpeed = 0;        // Target speed, 0 = off
