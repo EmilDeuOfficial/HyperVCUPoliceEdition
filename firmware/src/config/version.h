@@ -11,7 +11,7 @@
 // To release: change the numbers below, add a changelog entry in README.md and tag the commit vMAJOR.MINOR.
 
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 4
+#define VERSION_MINOR 5
 
 #define VERSION_EDITION "Police Edition"
 #define VERSION_UPSTREAM "0.1.10" // Upstream version this edition was forked from

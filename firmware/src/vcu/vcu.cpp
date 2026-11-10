@@ -173,6 +173,7 @@ void VCU::loadSettings(){
     }
     if(!setFingerMap(NVS.getString("FMAP","").c_str())) fingerMapCount = 0;
     valetActive = NVS.getInt("VLON",0) != 0;
+    controls.displayBlank = NVS.getInt("DOFF",0) != 0;
     valetSpeedKmh = constrain(NVS.getFloat("VLSPD",valetSpeedKmh),3.0f,40.0f);
     valetMaxCurrent = constrain(NVS.getFloat("VLCUR",valetMaxCurrent),3.0f,100.0f);
     cruiseEnabled = NVS.getInt("CREN",0) != 0;
@@ -224,7 +225,15 @@ void VCU::saveTripIfIdle(){
     }
 }
 
+void VCU::setDisplayOff(bool off){
+    if(controls.displayBlank == off) return;
+    controls.displayBlank = off;
+    NVS.setInt("DOFF", off ? 1 : 0, true); // Stored at once
+    logEvent(off ? "Display screen off" : "Display screen on");
+}
+
 void VCU::resetTrip(){
+    peakW = 0;
     tripKm = 0;
     tripWh = 0;
     tripMovingS = 0;
@@ -487,6 +496,7 @@ void VCU::updateEnergy(){
     }
     float v = vesc.data.inpVoltage, a = vesc.data.avgInputCurrent;
     powerW = (isfinite(v) && isfinite(a)) ? v * a : 0;
+    peakW = max(peakW, powerW);
 
     float dKm = curSpeedKmh * dt / 3600.0f;
 

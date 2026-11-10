@@ -554,7 +554,7 @@ html:has(body.dash) { overflow: hidden; }
 .ticks .empty line { stroke: color-mix(in srgb, var(--track), var(--text) 26%); }
 /* Under the colored part of the bar the marks become a soft, lighter shade of its color */
 .ticks .covered line { stroke: color-mix(in srgb, var(--fillc, var(--accent)) 45%, #fff); stroke-opacity: .6; }
-.ticks text { fill: var(--mute); font: 600 8px var(--display); text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+.ticks text { fill: var(--mute); font: 600 var(--lf, 8px) var(--display); text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
 .dial-center {
   position: absolute;
   inset: 0;
@@ -569,6 +569,9 @@ html:has(body.dash) { overflow: hidden; }
   font-variant-numeric: tabular-nums;
   letter-spacing: -.02em;
 }
+.dial[data-len="3"] .value { font-size: calc(var(--d) * .29); }
+.dial[data-len="4"] .value { font-size: calc(var(--d) * .23); }
+.dial[data-len="5"] .value { font-size: calc(var(--d) * .185); }
 .dial .unit { font: 600 calc(var(--d) * .06) var(--display); color: var(--mute); margin-top: calc(var(--d) * .01); }
 .dial .turn { gap: calc(var(--d) * .1); margin-top: calc(var(--d) * .03); }
 .dial .turn svg { position: static; inset: auto; width: calc(var(--d) * .09); height: calc(var(--d) * .09); }
@@ -736,3 +739,6 @@ body.dash.is-offline .dash-main { opacity: .35; }
 .gear-seg button { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* three equal buttons, a long gear name does not move the others */
 /* The shortcut cards use the whole width of the page */
 .combo-card, .mode-card.custom { grid-column: 1 / -1; }
+
+/* Speedometer: the big number can show other values. A tap on the speedometer switches. */
+.dash-top .tool[aria-pressed="true"] { color: var(--amber); }

@@ -170,7 +170,11 @@ static void handleState(AsyncWebServerRequest* request){
     }
     const VehicleControls::ControlState& ctl = v->getControlState();
     float maxKmh = v->curDriveMode ? v->curDriveMode->maxSpeed : 0;
-    if(v->valetActive) maxKmh = min(maxKmh, v->valetSpeedKmh); // The dial scale follows the valet limit
+    float maxA = v->curDriveMode ? v->curDriveMode->maxCurrent : 0;
+    if(v->valetActive){
+        maxKmh = min(maxKmh, v->valetSpeedKmh); // The dial scale follows the valet limit
+        maxA = min(maxA, v->valetMaxCurrent);
+    }
     float volt = fin(v->vesc.data.inpVoltage);
     float ibat = fin(v->vesc.data.avgInputCurrent);
     FingerprintReader* fp = v->fingerprint;
@@ -182,10 +186,10 @@ static void handleState(AsyncWebServerRequest* request){
     snprintf(buf, sizeof(buf),
         "{\"up\":%lu,\"vesc\":%d,\"bms\":%d,\"locked\":%d,\"master\":%d,\"zero\":%d,\"conn\":%d,"
         "\"mode\":%u,\"walk\":%u,\"brake\":%u,\"ind\":%u,\"light\":%u,\"thr\":%.2f,"
-        "\"kmh\":%.1f,\"maxKmh\":%.0f,\"duty\":%.3f,",
+        "\"kmh\":%.1f,\"maxKmh\":%.0f,\"maxA\":%.0f,\"duty\":%.3f,",
         (unsigned long)(millis() / 1000), v->vescOk, bmsOk, v->locked, v->masterMode, v->zerostart, ctl.connected,
         ctl.mode, ctl.specialmode, ctl.brake, ctl.indicators, ctl.light, fin(ctl.throttle),
-        fin(v->getSpeedKmh()), maxKmh, fin(v->vesc.data.dutyCycleNow));
+        fin(v->getSpeedKmh()), maxKmh, maxA, fin(v->vesc.data.dutyCycleNow));
     json += buf;
     snprintf(buf, sizeof(buf),
         "\"volt\":%.2f,\"ibat\":%.2f,\"imot\":%.2f,\"watt\":%.0f,"
@@ -203,8 +207,9 @@ static void handleState(AsyncWebServerRequest* request){
         "\"odo\":%.2f,\"trkm\":%.2f,\"trwh\":%.1f,\"trs\":%lu,\"trmax\":%.1f,",
         fin(v->getOdoKm()), fin(v->getTripKm()), fin(v->getTripWh()), (unsigned long)v->getTripSeconds(), fin(v->getTripMaxKmh()));
     json += buf;
-    snprintf(buf, sizeof(buf), "\"alarm\":%d,\"alarms\":%lu,\"valet\":%d,\"cruise\":%.0f,\"fprof\":%d,\"fwOk\":%d,\"fwLim\":%d,",
-        v->alarmActive, (unsigned long)v->alarmCount, v->valetActive, fin(v->getCruiseKmh()), v->fingerProfile, v->fwAvailable, v->isFwLimited());
+    snprintf(buf, sizeof(buf), "\"alarm\":%d,\"alarms\":%lu,\"valet\":%d,\"cruise\":%.0f,\"fprof\":%d,\"fwOk\":%d,\"fwLim\":%d,\"pkw\":%.0f,\"dispOff\":%d,",
+        v->alarmActive, (unsigned long)v->alarmCount, v->valetActive, fin(v->getCruiseKmh()), v->fingerProfile, v->fwAvailable, v->isFwLimited(),
+        fin(v->getPeakW()), v->controls.displayBlank ? 1 : 0);
     json += buf;
 
     json += "\"cells\":[";
@@ -381,6 +386,7 @@ static ApplyResult applyConfigParam(VCU* v, const String& key, const String& val
     if(key == "alarm_en"){ v->alarmEnabled = f != 0; return APPLY_OK; }
     if(key == "alarm_spd"){ v->alarmSpeedKmh = constrain(f, 0.3f, 10.0f); return APPLY_OK; }
     if(key == "alarm_dur"){ v->alarmSeconds = constrain((int)f, 5, 300); return APPLY_OK; }
+    if(key == "display_off"){ v->setDisplayOff(f != 0); return APPLY_OK; }
     if(key == "valet_on"){ v->setValet(f != 0); return APPLY_OK; }
     if(key == "valet_spd"){ v->valetSpeedKmh = constrain(f, 3.0f, 40.0f); return APPLY_OK; }
     if(key == "valet_cur"){ v->valetMaxCurrent = constrain(f, 3.0f, 100.0f); return APPLY_OK; }

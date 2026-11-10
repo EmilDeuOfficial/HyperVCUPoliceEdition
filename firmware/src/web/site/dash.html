@@ -28,6 +28,9 @@
     <span class="chip warn" id="chipLock" hidden data-i18n="dLocked">Locked</span>
     <span class="chip warn" id="chipErr" hidden data-i18n="dFault">Fault</span>
     <span class="spacer"></span>
+    <button class="tool" id="dispBtn" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path id="dispSlash" d="M4 3l16 18" hidden/></svg>
+    </button>
     <a class="tool" href="index.html" data-i18n="settings">Settings</a>
     <button class="tool" id="fs" type="button" aria-label="Fullscreen" data-i18n-aria="fullscreen" title="Fullscreen" data-i18n-title="fullscreen">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
@@ -42,7 +45,7 @@
         <svg viewBox="0 0 200 200" id="ring" aria-hidden="true"></svg>
         <div class="dial-center">
           <div class="value" id="kmh">0</div>
-          <div class="unit" data-unit="speed">km/h</div>
+          <div class="unit" id="dialUnit">km/h</div>
           <div class="turn" role="img" aria-label="Indicators" data-i18n-aria="dIndicators">
             <svg id="indL" viewBox="0 0 24 24"><path d="M3 12 12 3v5.5h9v7h-9V21z"/></svg>
             <svg id="indR" viewBox="0 0 24 24"><path d="M21 12 12 3v5.5H3v7h9V21z"/></svg>
@@ -67,7 +70,7 @@
       <div class="tile" id="tPower">
         <div class="label" data-i18n="dPower"></div>
         <div class="val"><span id="watt">-</span><small>W</small></div>
-        <div class="sub" id="ibat">-</div>
+        <div class="sub" id="wattPeak">-</div>
       </div>
       <div class="tile" id="tCons">
         <div class="label" data-i18n="dConsumption"></div>

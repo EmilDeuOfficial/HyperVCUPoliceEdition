@@ -626,7 +626,41 @@ function renderCardList(focus) {
   }
 }
 
+/* ---------- Screen of the Joyor display ---------- */
+
+let dispIsOff = false;
+$('#dispToggle').addEventListener('click', async () => {
+  try {
+    await api('/api/config', { display_off: dispIsOff ? 0 : 1 });
+    dispIsOff = !dispIsOff;
+    $('#dispToggle').textContent = t(dispIsOff ? 'dispTurnOn' : 'dispTurnOff');
+    setText('s-disp', t(dispIsOff ? 'off' : 'dispStateOn'));
+    toast(t(dispIsOff ? 'dispOffToast' : 'dispOnToast'));
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+});
+
+/* ---------- Values of the speedometer ---------- */
+
+function renderDialViews() {
+  const sel = $('#dialViewSelect');
+  sel.replaceChildren(...DIAL_VIEWS.map(([id, key]) => {
+    const o = document.createElement('option');
+    o.value = id;
+    o.textContent = t(key);
+    return o;
+  }));
+  sel.value = dash.dialView;
+}
+
+$('#dialViewSelect').addEventListener('change', e => {
+  dash.dialView = e.target.value;
+  updateDash();
+});
+
 function renderDash() {
+  renderDialViews();
   $$('#dialSize button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.size === dash.dial)));
   $('#dashCols').value = String(dash.cols);
   $('#dashTurn').checked = dash.turn;
@@ -1279,6 +1313,9 @@ function renderState(s) {
   setText('s-zero', yesNo(s.zero));
   setText('s-locked', yesNo(s.locked));
   setText('s-valet', yesNo(s.valet));
+  setText('s-disp', t(s.dispOff ? 'off' : 'dispStateOn'));
+  $('#dispToggle').textContent = t(s.dispOff ? 'dispTurnOn' : 'dispTurnOff');
+  dispIsOff = !!s.dispOff;
   $('#fwNote').hidden = !!s.fwOk || !s.vesc; /* the switch of a gear only works with FOC and field weakening in the VESC */
   setText('s-cruise', s.cruise ? t('cruiseChip', { n: fmt(toSpeed(s.cruise), 0), u: speedUnit() }) : t('off'));
   setText('s-thr', fmt(s.thr * 100, 0) + ' %');

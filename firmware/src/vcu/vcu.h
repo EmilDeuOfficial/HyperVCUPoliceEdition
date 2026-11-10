@@ -50,6 +50,8 @@ public:
     virtual BMS* getBMS(){return nullptr;};
 
     DisplayState currentDisplay;
+    // true: no frames are sent to the display, so its screen stays dark. Reading the throttle and buttons goes on.
+    volatile bool displayBlank = false;
 protected:
     virtual void task(void * pvParameters);
     ControlState currentControls;
@@ -328,7 +330,9 @@ public:
     float getTripWh(){ return tripWh; }
     uint32_t getTripSeconds(){ return (uint32_t)tripMovingS; } // Time spent moving
     float getTripMaxKmh(){ return tripMaxKmh; }
+    float getPeakW(){ return peakW; }             // Highest battery power since the last trip reset or start
     void resetTrip();
+    void setDisplayOff(bool off);                 // Dark screen of the original display, stored at once
     void setOdoKm(float km);
 
 protected:
@@ -358,6 +362,7 @@ protected:
     static constexpr float consumptionWindowKm = 3.0f;
     static constexpr float minWhPerKm = 5.0f;
     float powerW = 0;
+    float peakW = 0;
     float whPerKm = 20.0f;      // Start value until enough distance is driven
     float remainingWh = 0;
     float windowWh = 10.0f;

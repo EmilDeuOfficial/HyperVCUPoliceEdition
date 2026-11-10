@@ -2,7 +2,7 @@
 
 A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmware that drives a VESC motor controller and keeps the original display and controls.
 
-![Version](https://img.shields.io/badge/version-v1.4-brightgreen)
+![Version](https://img.shields.io/badge/version-v1.5-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-ESP32--S3-blue)
 ![Framework](https://img.shields.io/badge/framework-PlatformIO%20%2B%20Arduino-lightgrey)
 ![Scooter](https://img.shields.io/badge/scooter-Joyor%20T6E-orange)
@@ -32,6 +32,8 @@ A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmwa
 - **Finger Profiles** - A regular finger can start one of your own profiles, for example a low speed limit for a child
 - **Valet Mode** - Caps speed and current for everybody when you lend the scooter. Stays on after a restart, a master finger or the web interface ends it
 - **Field Weakening Switch** - Per gear: field weakening on (as set in the VESC) or off (the gear stays just below its start)
+- **Speedometer Value** - Choose what the big number and the ring of the speedometer show: speed, power, battery, range, temperatures, voltage or current. The ring uses the unit and the scale of that value
+- **Screen Off** - A button in the settings and on the dashboard darkens the original Joyor display. The throttle and buttons keep working
 - **Cruise Control** - Hold the throttle steady and the scooter keeps the speed. Off by default
 - **Diagnosis** - Health check, system data, VESC fault names and an event log with a report you can copy
 - **Update Check** - Shows when a newer release is on GitHub
@@ -154,6 +156,14 @@ Under **Fingerprint > Finger profiles** a regular finger (slot 10 and up) can be
 ### Valet Mode
 
 **Fingerprint > Valet mode** caps the speed and the motor current of every mode, for example when you lend the scooter. The dashboard shows a chip and the speedometer scale follows the limit. The state is stored at once and survives a restart. A master finger or the switch in the web interface ends it (without a fingerprint reader the master shortcut counts as a master finger). The limits are saved with **Save to flash** like other settings.
+
+### Speedometer Value and Peak Power
+
+The **Power** card shows the highest battery power since the last trip reset (or start) in a small line below the value. **Settings > Dashboard > Speedometer value** chooses exactly one value for the big number and the ring: speed (default), power, battery, range, motor, controller or battery temperature, voltage or phase current. The ring and its scale use the unit of that value: speed up to the mode limit, power up to the mode current times the voltage, battery 0 to 100 %, temperatures up to 125 % of the limit (battery temperature 60 C), voltage and range up to a round number above the full battery value, phase current up to the mode current. Battery and range turn to the limit color when they get low. The big number gets smaller with every digit (from 100, from 1000 and from 10000) so it stays inside the scale numbers. If the value goes beyond the scale, the scale grows to the next round number (a peak of 1340 W changes 1000 W to 1500 W) and goes back after the value stayed well below it for a minute. The choice is stored in the browser and is part of the backup.
+
+### Screen Off
+
+The button **Turn screen off** (Status tab, Joyor screen) and the monitor button on the dashboard stop the VCU from sending data frames to the original Joyor display, so its screen stays dark. Reading the throttle and the buttons of the display goes on, so riding, lights and modes work as before. The state is stored at once and survives a restart. Turn the screen on again with the same button. This was not tested on a real display: if the display shows an error or a dim idle screen instead of staying dark when it gets no data, please report it.
 
 ### Field Weakening per Gear
 
@@ -404,17 +414,24 @@ Scheme `MAJOR.MINOR`:
 | MAJOR | Incompatible change, for example a settings layout that has to be configured again |
 | MINOR | Every other release: new features and bug fixes |
 
-The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.4`, build `ab543e8`, `2026-11-03`). A revision ending in `-dirty` means the build contained uncommitted changes.
+The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.5`, build `ab543e8`, `2026-11-03`). A revision ending in `-dirty` means the build contained uncommitted changes.
 
 To release:
 
 1. Change `VERSION_MAJOR` and `VERSION_MINOR` in `version.h`
 2. Add an entry to the changelog below
-3. Commit and tag it: `git tag v1.5`
+3. Commit and tag it: `git tag v1.6`
 
 ---
 
 ## Changelog
+
+### v1.5
+- Power card: the peak power since the last trip reset in a small line below the value. The line with the battery current is gone
+- Speedometer value: the big number and the ring show one value that is chosen in the dashboard settings (speed, power, battery, range, motor, controller and battery temperature, voltage, phase current). The ring uses the unit and the scale of that value, the scale grows to the next round number when the value goes beyond it and returns after a minute
+- The big number and the scale numbers get smaller with every digit (from 100, 1000 and 10000), so they stay inside the ring
+- Button in the settings (Status tab) and on the dashboard that darkens the original Joyor display. The VCU stops sending data to it, the throttle and buttons keep working. Not tested on a real display
+- `pkw`, `maxA` and `dispOff` in `/api/state`, `display_off` setting
 
 ### v1.4
 - Every own profile has 3 gears (mode button 1 to 3) with their own limits, curve, ramp and name. Settings of older versions are copied into all 3 gears. The dashboard shows the profile and the gear, for example "Sport, Gang 2"

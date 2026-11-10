@@ -58,19 +58,23 @@ ring.append(defs, track, fill, ticksG); /* the marks are drawn over the bar */
 
 /* Scale marks inside the bar, in the unit of the display (km/h or mph). The long marks (with a number) are a round number apart.
    Marks under the colored part of the bar get a darker shade of its color. */
-const TICK_STEPS = [1, 2, 5, 10, 20, 50, 100];
-const TICK_SUBS = { 1: 1, 2: 2, 5: 5, 10: 5, 20: 4, 50: 5, 100: 5 }; /* small marks between two labelled ones */
+const TICK_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+const TICK_SUBS = { 1: 1, 2: 2, 5: 5, 10: 5, 20: 4, 50: 5, 100: 5, 200: 4, 500: 5, 1000: 5, 2000: 4, 5000: 5 }; /* small marks between two labelled ones */
 let tickKey = '';
 
-function drawTicks(maxShown) {
-  const key = maxShown.toFixed(1) + units;
+function drawTicks(maxShown, view) {
+  const key = view + maxShown.toFixed(1) + units;
   if (key === tickKey) return;
   tickKey = key;
-  const step = TICK_STEPS.find(s => maxShown / s <= 8) || 100;
+  const step = TICK_STEPS.find(s => maxShown / s <= 8) || 5000;
   const small = step / TICK_SUBS[step];
   const count = Math.floor(maxShown / small + 1e-6);
   const lines = [];
   const labels = [];
+  /* Long numbers get a smaller font and sit further inside, so they do not reach into the bar */
+  const digits = String(Math.round(maxShown)).length;
+  const labelR = digits <= 3 ? 72 : digits === 4 ? 71 : 70;
+  labelsG.style.setProperty('--lf', (digits <= 3 ? 8 : digits === 4 ? 7 : 6) + 'px');
   for (let i = 0; i <= count; i++) {
     const value = i * small;
     const major = Math.abs(value / step - Math.round(value / step)) < 1e-6;
@@ -81,7 +85,7 @@ function drawTicks(maxShown) {
     if (value > 0 && value < maxShown - 1e-6) {
       lines.push(`<line class="${major ? 'major' : ''}" x1="${(100 + r1 * cos).toFixed(2)}" y1="${(100 + r1 * sin).toFixed(2)}" x2="${(100 + r2 * cos).toFixed(2)}" y2="${(100 + r2 * sin).toFixed(2)}"/>`);
     }
-    if (major) labels.push(`<text x="${(100 + 72 * cos).toFixed(2)}" y="${(100 + 72 * sin).toFixed(2)}">${Math.round(value)}</text>`);
+    if (major) labels.push(`<text x="${(100 + labelR * cos).toFixed(2)}" y="${(100 + labelR * sin).toFixed(2)}">${Math.round(value)}</text>`);
   }
   marksEmpty.innerHTML = lines.join('');
   marksCovered.innerHTML = lines.join('');
@@ -119,6 +123,8 @@ function applyLayout() {
   main.style.setProperty('--dial-l', DIAL_L[d.dial]);
   $('.turn').hidden = !d.turn;
   ticksG.style.display = d.ticks ? '' : 'none';
+  dialView = d.dialView;
+  if (lastState) render(lastState);
 }
 
 window.addEventListener('storage', e => { if (e.key === 'dash') applyLayout(); });
@@ -126,6 +132,7 @@ window.addEventListener('storage', e => { if (e.key === 'dash') applyLayout(); }
 /* The arc follows the speed smoothly: every frame it moves a part of the way to the latest value.
    The tip of the arc is exactly at the speed on the scale (not half a bar width further, as the round end would show it). */
 let targetPct = 0;
+let ringInvert = false; /* battery and range: the ring turns to the limit color when the value is low */
 let shownPct = 0;
 let lastFrame = 0;
 const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -137,7 +144,7 @@ function paintArc(pct) {
   fill.style.strokeDasharray = `${dashPct.toFixed(3)} 200`;
   fill.style.opacity = tipDeg < 0.6 ? 0 : 1;
   /* The arc shifts from the accent color to the limit color as the speed approaches the limit */
-  const share = Math.round(pct);
+  const share = Math.round(ringInvert ? 100 - pct : pct);
   const mix = `color-mix(in srgb, var(--accent) ${100 - share}%, var(--limit) ${share}%)`;
   fill.style.color = mix;
   ticksG.style.setProperty('--fillc', mix);
@@ -173,12 +180,14 @@ function setText(id, text) {
 
 function render(s) {
   lastState = s;
-  const maxKmh = s.maxKmh > 0 ? s.maxKmh : FALLBACK_MAX_KMH;
-  setText('kmh', String(Math.round(toSpeed(s.kmh))));
-  targetPct = Math.max(0, Math.min(100, (s.kmh / maxKmh) * 100));
-  setText('barMax', t('dMax', { n: Math.round(toSpeed(maxKmh)) + ' ' + speedUnit() }));
+  const spec = (DIAL_SPEC[dialView] || DIAL_SPEC.speed)(s);
+  spec.max = fitScale(dialView, spec);
+  renderDial(spec);
+  targetPct = spec.text === '-' ? 0 : Math.max(0, Math.min(100, (spec.v / spec.max) * 100));
+  ringInvert = !!spec.invert;
+  setText('barMax', t('dMax', { n: fmt(spec.max, 0) + ' ' + spec.u }));
   topKmh = Math.max(topKmh, s.kmh);
-  drawTicks(toSpeed(maxKmh));
+  drawTicks(spec.max, dialView);
 
   const mode = $('#mode');
   /* The name of the running profile. Own names win over the default names. */
@@ -216,7 +225,7 @@ function render(s) {
   setText('remWh', s.bms ? t('dWhLeft', { n: fmt(s.remWh, 0) }) : t('dNoBattery'));
 
   setText('watt', fmt(s.watt, 0));
-  setText('ibat', t('dBatA', { n: fmt(s.ibat, 1) }));
+  setText('wattPeak', t('dPeak', { n: fmt(s.pkw || 0, 0) }));
 
   setText('whkm', fmt(toCons(s.whkm), 1));
   setText('duty', t('dDuty', { n: fmt(s.duty * 100, 0) }));
@@ -256,10 +265,98 @@ function render(s) {
   setText('tripSub', `${trip.time} · ${t('tripAvgShort', { n: fmt(trip.avg, 0) + ' ' + speedUnit() })}`);
   setText('odo', fmt(trip.odo, trip.odo < 1000 ? 1 : 0));
 
+  renderDisp(s);
   renderWarnings(s);
   if (!$('#sheetCells').hidden) renderCellsSheet(s);
   if (!$('#sheetTrip').hidden) renderTripSheet(trip);
 }
+
+/* ---------- Speedometer value ----------
+   The big number and the ring show one value, chosen in the settings. The ring uses the unit and a scale of that value. */
+
+/* Next round number at or above x: 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 10 times a power of ten */
+function niceMax(x) {
+  if (!(x > 0)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(x)));
+  const m = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 10].find(v => v * p >= x * 0.9999);
+  return m * p;
+}
+
+/* A scale that follows a slowly changing value without jumping: it only changes when the value does not fit or leaves much room */
+const scaleMemo = {};
+function stableScale(key, want) {
+  const old = scaleMemo[key];
+  if (old === undefined || want > old || want < old * 0.55) scaleMemo[key] = want;
+  return scaleMemo[key];
+}
+
+const DIAL_SPEC = {
+  speed: s => ({ v: toSpeed(s.kmh), text: String(Math.round(toSpeed(s.kmh))), u: speedUnit(), max: toSpeed(s.maxKmh > 0 ? s.maxKmh : FALLBACK_MAX_KMH) }),
+  power: s => ({ v: s.watt, text: fmt(s.watt, 0), u: 'W', max: s.maxA > 0 ? niceMax(s.maxA * Math.max(s.volt, 30)) : 2000 }),
+  battery: s => ({ v: s.soc, text: s.bms ? fmt(s.soc, 0) : '-', u: '%', max: 100, invert: true }),
+  range: s => {
+    const full = toDist(s.bms && s.soc > 5 ? s.range * 100 / s.soc : s.range); /* range of a full battery */
+    const r = toDist(s.range);
+    return { v: r, text: s.bms ? fmt(r, r < 10 ? 1 : 0) : '-', u: distUnit(), max: stableScale('range' + units, niceMax(Math.max(1, full) * 1.05)), invert: true };
+  },
+  tmot: s => ({ v: s.tmot, text: fmt(s.tmot, 0), u: '°C', max: niceMax(s.tmotWarn * 1.25) }),
+  tfet: s => ({ v: s.tfet, text: fmt(s.tfet, 0), u: '°C', max: niceMax(s.tfetWarn * 1.25) }),
+  tpack: s => ({ v: s.bmsTemp, text: s.bms ? fmt(s.bmsTemp, 0) : '-', u: '°C', max: 60 }),
+  volt: s => ({ v: s.volt, text: fmt(s.volt, 1), u: 'V', max: stableScale('volt', Math.ceil((s.volt + 3) / 10) * 10) }),
+  cur: s => ({ v: s.imot, text: fmt(s.imot, 0), u: 'A', max: s.maxA > 0 ? niceMax(s.maxA) : 40 }),
+};
+
+/* When the value goes beyond the scale, the scale grows to the next round number (1340 W: 1000 W becomes 1500 W).
+   It goes back to the normal scale after the value stayed well below it for a minute. */
+const scaleRaise = {};
+function fitScale(view, spec) {
+  if (view === 'battery' || spec.text === '-') return spec.max;
+  const r = scaleRaise[view] || (scaleRaise[view] = { max: 0, low: 0 });
+  if (spec.v > spec.max) {
+    r.max = Math.max(r.max, niceMax(spec.v));
+    r.low = 0;
+  } else if (r.max > spec.max) {
+    if (spec.v < r.max * 0.6) {
+      if (!r.low) r.low = Date.now();
+      if (Date.now() - r.low > 60000) { r.max = 0; r.low = 0; }
+    } else {
+      r.low = 0;
+    }
+  }
+  return Math.max(spec.max, r.max);
+}
+document.addEventListener('unitchange', () => { for (const k of Object.keys(scaleRaise)) delete scaleRaise[k]; });
+
+let dialView = loadDash().dialView;
+
+function renderDial(spec) {
+  setText('kmh', spec.text);
+  setText('dialUnit', spec.u);
+  $('#dial').dataset.len = String(Math.min(5, spec.text.replace(/[^0-9]/g, '').length)); /* the more digits, the smaller the number, so it stays inside the scale numbers */
+}
+
+/* ---------- Screen of the Joyor display ---------- */
+
+function renderDisp(s) {
+  const off = !!s.dispOff;
+  const b = $('#dispBtn');
+  b.setAttribute('aria-pressed', String(off));
+  $('#dispSlash').hidden = !off;
+  const text = t(off ? 'dispTurnOn' : 'dispTurnOff');
+  b.title = text;
+  b.setAttribute('aria-label', text);
+}
+
+$('#dispBtn').addEventListener('click', async () => {
+  const off = $('#dispBtn').getAttribute('aria-pressed') === 'true';
+  try {
+    await api('/api/config', { display_off: off ? 0 : 1 });
+    toast(t(off ? 'dispOnToast' : 'dispOffToast'));
+    if (lastState) { lastState.dispOff = off ? 0 : 1; renderDisp(lastState); }
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+});
 
 /* ---------- Warnings ---------- */
 

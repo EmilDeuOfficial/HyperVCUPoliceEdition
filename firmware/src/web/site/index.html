@@ -101,11 +101,13 @@
           <dt data-i18n="zeroOverride">Zero start override</dt><dd id="s-zero">-</dd>
           <dt data-i18n="locked">Locked</dt><dd id="s-locked">-</dd>
           <dt data-i18n="valetTitle">Valet mode</dt><dd id="s-valet">-</dd>
+          <dt data-i18n="dispTitle">Joyor screen</dt><dd id="s-disp">-</dd>
           <dt data-i18n="cruiseTitle">Cruise control</dt><dd id="s-cruise">-</dd>
           <dt data-i18n="throttle">Throttle</dt><dd id="s-thr">-</dd>
           <dt data-i18n="brake">Brake</dt><dd id="s-brake">-</dd>
           <dt data-i18n="uptime">Uptime</dt><dd id="s-up">-</dd>
         </dl>
+        <div class="btn-row"><button class="btn" type="button" id="dispToggle" data-i18n="dispTurnOff">Turn screen off</button></div>
       </div>
 
       <div class="card">
@@ -214,6 +216,11 @@
         <h2 data-i18n="dashCards">Cards</h2>
         <p data-i18n="dashCardsHint">Switch cards on or off and change their order. The layout applies to this device.</p>
         <ul class="card-list" id="cardList"></ul>
+      </div>
+      <div class="card">
+        <h2 data-i18n="dialViewsTitle">Speedometer values</h2>
+        <p data-i18n="dialViewsHint">Choose what the big number and the ring show.</p>
+        <label class="text-field"><span data-i18n="dialViewsLabel">Shows</span><select id="dialViewSelect"></select></label>
       </div>
       <div class="card">
         <h2 data-i18n="warnTitle">Warnings</h2>

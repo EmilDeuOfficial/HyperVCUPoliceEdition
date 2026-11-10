@@ -125,8 +125,14 @@ const DASH_TILES = [
   ['tTrip', 'dTrip', { sub: true }], ['tOdo', 'dOdo', {}],
 ];
 
+/* What the speedometer shows: the big number and the ring (with the unit and the scale of that value). Exactly one is chosen. */
+const DIAL_VIEWS = [
+  ['speed', 'dSpeed'], ['power', 'dPower'], ['battery', 'dBattery'], ['range', 'dRange'], ['tmot', 'dMotor'],
+  ['tfet', 'dController'], ['tpack', 'dPackTemp'], ['volt', 'dVoltage'], ['cur', 'dPhase'],
+];
+
 function dashDefault() {
-  return { order: DASH_TILES.map(x => x[0]), hidden: [], hideSub: [], hideBar: [], dial: 'm', cols: 0, turn: true, ticks: true };
+  return { order: DASH_TILES.map(x => x[0]), hidden: [], hideSub: [], hideBar: [], dial: 'm', cols: 0, turn: true, ticks: true, dialView: 'speed' };
 }
 
 function loadDash() {
@@ -141,6 +147,7 @@ function loadDash() {
     if ([0, 2, 3, 4].includes(s.cols)) d.cols = s.cols;
     if (typeof s.turn === 'boolean') d.turn = s.turn;
     if (typeof s.ticks === 'boolean') d.ticks = s.ticks;
+    if (DIAL_VIEWS.some(x => x[0] === s.dialView)) d.dialView = s.dialView;
   } catch (e) { /* use the default layout */ }
   return d;
 }
@@ -280,7 +287,7 @@ function isNewer(remote, local) {
 async function fetchLatestRelease() {
   if (DEMO) {
     await new Promise(r => setTimeout(r, 400));
-    return { tag: 'v1.5', name: 'v1.5', url: 'https://github.com/' + UPDATE_REPO + '/releases/tag/v1.5', asset: '', notes: 'Demo release notes.\n- Example change', date: '2026-12-01T10:00:00Z' };
+    return { tag: 'v1.6', name: 'v1.6', url: 'https://github.com/' + UPDATE_REPO + '/releases/tag/v1.6', asset: '', notes: 'Demo release notes.\n- Example change', date: '2026-12-01T10:00:00Z' };
   }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 7000);
@@ -383,6 +390,7 @@ demoCfg.alarm = { en: 1, spd: 0.5, dur: 15 };
 demoCfg.valet = { on: 0, spd: 15, cur: 25 };
 demoCfg.cruise = { en: 1, hold: 3, min: 8 };
 demoCfg.fmap = '12:0';
+demoCfg.displayOff = 0;
 let demoAlarmUntil = 0;
 
 /* Demo version of the clash check of the VCU: equal, or the start or end of another shortcut. */
@@ -425,15 +433,17 @@ function demoState() {
   demoTrip.wh += volt * ibat * dtDemo / 3600;
   demoTrip.s += kmh > 0.5 ? dtDemo : 0;
   demoTrip.max = Math.max(demoTrip.max, kmh);
+  demoTrip.peak = Math.max(demoTrip.peak || 0, volt * ibat);
   const demoWarn = /[?&]warn(=|&|$)/.test(location.search); /* ?demo&warn shows some warnings */
   return {
     alarm: Date.now() < demoAlarmUntil, alarms: 0,
+    pkw: demoTrip.peak, dispOff: demoCfg.displayOff,
     valet: demoCfg.valet.on, cruise: demoCfg.cruise.en && Math.floor(t / 30) % 2 ? 18 : 0, fprof: -1, fwOk: 1, fwLim: 0,
     odo: demoTrip.odo, trkm: demoTrip.km, trwh: demoTrip.wh, trs: Math.floor(demoTrip.s), trmax: demoTrip.max,
     up: Math.floor(t % 100000),
     vesc: true, bms: true, locked: false, master: false, zero: false, conn: true,
     mode, walk: 0, brake: 0, ind: Math.floor(t / 4) % 3 === 1 ? 1 : 0, light: 1, thr,
-    kmh, maxKmh, duty: thr * 0.7,
+    kmh, maxKmh, maxA: demoCfg.modes[0][mode - 1].cur, duty: thr * 0.7,
     volt, ibat, imot: ibat * 1.8, watt: volt * ibat,
     tfet: 38 + thr * 14, tmot: demoWarn ? 93 : 44 + thr * 22, tmotWarn: 80, tfetWarn: 80, fault: 0,
     soc: demoSoc, remWh, bvolt: volt, bamp: ibat, bmsTemp: 27,
@@ -471,14 +481,14 @@ function demoApi(path, data) {
     }
     if (path === '/api/diag') return resolve(demoDiag());
     if (path === '/api/trip/reset') {
-      Object.assign(demoTrip, { km: 0, wh: 0, s: 0, max: 0 });
+      Object.assign(demoTrip, { km: 0, wh: 0, s: 0, max: 0, peak: 0 });
       return resolve({ ok: true });
     }
     if (path === '/api/odo') {
       demoTrip.odo = Number(data && data.km) || 0;
       return resolve({ ok: true });
     }
-    if (path === '/api/info') return resolve({ version: '1.4', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
+    if (path === '/api/info') return resolve({ version: '1.5', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
     if (path === '/api/config') {
       if (data) {
         for (const [k, v] of Object.entries(data)) {
@@ -489,6 +499,7 @@ function demoApi(path, data) {
           m = /^cruise_(en|hold|min)$/.exec(k);
           if (m) { demoCfg.cruise[m[1]] = +v; continue; }
           if (k === 'fmap') { demoCfg.fmap = String(v); continue; }
+          if (k === 'display_off') { demoCfg.displayOff = +v ? 1 : 0; continue; }
           m = /^m(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp|fw)$/.exec(k);
           if (m) { demoCfg.modes[+m[1]][+m[2]][m[3]] = m[3] === 'name' ? String(v) : +v; continue; }
           m = /^c(\d)_(\d)_(cur|spd|cm|zs|name|crv|rmp|fw)$/.exec(k);
