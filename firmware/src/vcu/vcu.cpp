@@ -51,6 +51,14 @@ VCU::VCU(VehicleControls& controls,FingerprintReader* fingerprint)
     masterCombo.len = 2;
     masterCombo.type[0] = STEP_MODE_ANY; masterCombo.count[0] = 3;
     masterCombo.type[1] = STEP_LEFT;     masterCombo.count[1] = 1;
+    memset(&policeCombo, 0, sizeof(policeCombo));
+    policeCombo.len = 2; // Brake lever 3 times, then right indicator
+    policeCombo.type[0] = STEP_BRAKE; policeCombo.count[0] = 3;
+    policeCombo.type[1] = STEP_RIGHT; policeCombo.count[1] = 1;
+    memset(&odoCombo, 0, sizeof(odoCombo));
+    odoCombo.len = 2; // Confirms a new odometer value: brake lever 3 times, then left indicator
+    odoCombo.type[0] = STEP_BRAKE; odoCombo.count[0] = 3;
+    odoCombo.type[1] = STEP_LEFT;  odoCombo.count[1] = 1;
     memset(customModes, 0, sizeof(customModes));
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
         for(uint8_t g = 0;g<NUMDRIVEMODES;g++){
@@ -111,6 +119,7 @@ void VCU::saveSettings(){
     NVS.setFloat("ALSPD",alarmSpeedKmh,false);
     NVS.setInt("ALDUR",alarmSeconds,false);
     NVS.setString("MCMB",shortcutToString(masterCombo),false);
+    NVS.setString("PCMB",shortcutToString(policeCombo),false);
     NVS.setInt("CGAP",comboGapMs,false);
     NVS.setFloat(nvsKey_P,speedP,false);
     NVS.setFloat(nvsKey_I,speedI,false);
@@ -182,6 +191,11 @@ void VCU::loadSettings(){
     alarmEnabled = NVS.getInt("ALEN",1) != 0;
     alarmSpeedKmh = constrain(NVS.getFloat("ALSPD",alarmSpeedKmh),0.3f,10.0f);
     alarmSeconds = constrain((int)NVS.getInt("ALDUR",alarmSeconds),5,300);
+    if(NVS.getString("PCMB","-") != "-"){ // Same rule as the master shortcut: empty means turned off
+        if(!parseShortcut(NVS.getString("PCMB","").c_str(),policeCombo)){
+            memset(&policeCombo,0,sizeof(policeCombo));
+        }
+    }
     if(NVS.getString("MCMB","-") != "-"){ // Keep the default when nothing was saved. An empty text means the shortcut was turned off.
         if(!parseShortcut(NVS.getString("MCMB","").c_str(),masterCombo)){
             memset(&masterCombo,0,sizeof(masterCombo));
@@ -239,6 +253,12 @@ void VCU::resetTrip(){
     tripMovingS = 0;
     tripMaxKmh = 0;
     saveTrip();
+}
+
+void VCU::requestOdoKm(float km){
+    odoPendingUntil = millis() + ODO_CONFIRM_MS;
+    odoArm = true;
+    odoPendingKm = constrain(km,0.0f,999999.0f);
 }
 
 void VCU::setOdoKm(float km){
@@ -588,9 +608,10 @@ static bool shortcutsClash(const VCU::Shortcut& x, const VCU::Shortcut& y){
     return prefix || suffix;
 }
 
-bool VCU::comboFree(const Shortcut& s, int8_t skipSlot, bool skipMaster){
+bool VCU::comboFree(const Shortcut& s, int8_t skipSlot, bool skipMaster, bool skipPolice){
     if(s.len == 0) return true;
     if(!skipMaster && shortcutsClash(s, masterCombo)) return false;
+    if(!skipPolice && shortcutsClash(s, policeCombo)) return false;
     for(uint8_t n = 0;n<NUMCUSTOMPROFILES;n++){
         if((int8_t)n == skipSlot || !customModes[n].enabled) continue;
         if(shortcutsClash(s, customModes[n].combo)) return false;
@@ -654,6 +675,10 @@ bool VCU::shortcutMatches(const Shortcut& s){
 
 void VCU::pushInput(uint8_t type, uint8_t arg, VehicleControls::ControlState& controls){
     uint32_t now = millis();
+    if(odoArm){
+        odoArm = false;
+        inputCount = 0;
+    }
     if(inputCount && now - lastInputMs > comboGapMs){
         inputCount = 0; // Too long a pause: a new shortcut starts
     }
@@ -667,6 +692,19 @@ void VCU::pushInput(uint8_t type, uint8_t arg, VehicleControls::ControlState& co
     inputCount++;
 
     bool noFingerprint = !fingerprint || !fingerprint->getConnected();
+    float pendingKm = getOdoPendingKm();
+    if(pendingKm >= 0 && shortcutMatches(odoCombo)){ // Only listened to while a value waits
+        inputCount = 0;
+        odoPendingKm = -1;
+        setOdoKm(pendingKm);
+        logEvent("Odometer set to %.1f km",pendingKm);
+        return;
+    }
+    if(shortcutMatches(policeCombo)){ // Works for every rider: it only restricts
+        inputCount = 0;
+        togglePolice(controls);
+        return;
+    }
     if(noFingerprint && shortcutMatches(masterCombo)){
         inputCount = 0;
         fpCb(1); // Force master finger
@@ -690,11 +728,27 @@ void VCU::activateCustom(uint8_t slot, VehicleControls::ControlState& controls, 
     else logEvent("Profile %d off",slot + 1);
 }
 
+void VCU::togglePolice(VehicleControls::ControlState& controls){
+    policeActive = !policeActive;
+    if(policeActive){
+        policeWasBlank = this->controls.displayBlank;
+        this->controls.displayBlank = false; // Not stored: the saved state of the screen stays as it was
+    }else{
+        this->controls.displayBlank = policeWasBlank;
+    }
+    updateDriveMode(controls,masterMode ? 1 : 0);
+    logEvent(policeActive ? "Police mode on" : "Police mode off");
+}
+
 void VCU::updateDriveMode(VehicleControls::ControlState& newControls,uint8_t submode){
     if(newControls.mode == 0){
         return; // Should never be possible
     }
     uint8_t gear = min<uint8_t>(newControls.mode,NUMDRIVEMODES) - 1; // The mode button picks the gear of every profile
+    if(policeActive){
+        changeDriveMode(&driveModes[0][gear]); // Normal gears, whatever else is selected
+        return;
+    }
     if(activeCustom >= 0 && activeCustom < NUMCUSTOMPROFILES && customModes[activeCustom].enabled){
         changeDriveMode(&customModes[activeCustom].gears[gear]); // Started by its shortcut
         return;
@@ -831,8 +885,8 @@ float VCU::updateCruise(float modeMaxSpeed, float modeMaxCurrent){
     lastCruiseMs = now;
     float thr = curControlState.throttle;
 
-    if(!cruiseEnabled || curControlState.specialmode){
-        cancelCruise(cruiseEnabled ? "walk" : "disabled");
+    if(!cruiseEnabled || curControlState.specialmode || policeActive){
+        cancelCruise(policeActive ? "police" : cruiseEnabled ? "walk" : "disabled");
         return -1;
     }
 
@@ -992,7 +1046,7 @@ void VCU::updateMotor(){
         vesc.setBrakeCurrent(lockCurrent);
         return;
     }
-    if(!curControlState.connected || curControlState.mode == 0 || curDriveMode == nullptr || ((!zerostart && !curDriveMode->zeroStart) && (curSpeedKmh < minspeed))){
+    if(!curControlState.connected || curControlState.mode == 0 || curDriveMode == nullptr || (((!zerostart || policeActive) && !curDriveMode->zeroStart) && (curSpeedKmh < minspeed))){
         thrRamped = 0;
         cancelCruise("stopped");
         vesc.setCurrent(0);
@@ -1005,6 +1059,7 @@ void VCU::updateMotor(){
         modeMaxSpeed = min(modeMaxSpeed, valetSpeedKmh);
         modeMaxCurrent = min(modeMaxCurrent, valetMaxCurrent);
     }
+    if(policeActive) modeMaxSpeed = min(modeMaxSpeed, POLICE_KMH);
     if(curControlState.brake){
         thrRamped = 0; // Start the ramp again after braking
         cancelCruise("brake");
@@ -1124,7 +1179,8 @@ void VCU::updateDisplayState(){
     //controls.currentDisplay.bt_n = curBmsdata.Cycles;
 
     if(!curDriveMode) return;
-    controls.currentDisplay.warning = masterMode || ((zerostart || curDriveMode->zeroStart) && (curSpeedKmh < minspeed));
+    bool zeroNow = (zerostart && !policeActive) || curDriveMode->zeroStart;
+    controls.currentDisplay.warning = (masterMode && !policeActive) || (zeroNow && (curSpeedKmh < minspeed)); // "!" only for what is in effect
 }
 
 void VCU::updateLights(){

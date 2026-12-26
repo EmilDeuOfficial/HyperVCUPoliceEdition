@@ -90,6 +90,11 @@
         <label class="text-field odo-set"><span data-i18n="odoSet">Set odometer</span>
           <span class="inline-set"><input type="number" id="odoInput" min="0" max="999999" step="0.1" inputmode="decimal"><em data-unit="dist">km</em>
           <button class="btn small" type="button" id="odoSave" data-i18n="odoApply">Apply</button></span></label>
+        <div class="odo-confirm" id="odoConfirm" hidden>
+          <span data-i18n="odoConfirm">On the scooter: brake 3 times, then left indicator</span>
+          <b id="odoLeft"></b>
+          <button class="btn small ghost" type="button" id="odoCancel" data-i18n="odoCancel">Cancel</button>
+        </div>
       </div>
 
       <div class="card">
@@ -124,18 +129,18 @@
 
   <!-- ===== Drive modes ===== -->
   <section class="pane" id="pane-modes" hidden>
-    <p class="hint" data-i18n="modesHint">Changes apply immediately. Use Save to flash to keep them after a restart. Stay inside the limits of the VESC and the hardware.</p>
 
     <p class="hint" id="fwNote" hidden data-i18n="fieldWeakNa">Field weakening is not set up in the VESC.</p>
 
+    <div class="group-bar">
     <div class="seg" role="group">
       <button type="button" id="set-normal" aria-pressed="true">Normal profile</button>
       <button type="button" id="set-master" class="master" aria-pressed="false">Master profile</button>
       <button type="button" id="set-custom" aria-pressed="false">My profiles</button>
     </div>
-    <div class="btn-row"><button class="btn small" type="button" id="groupEdit" aria-expanded="false" data-i18n="groupRename">Rename</button></div>
+    <button class="btn small ghost" type="button" id="groupEdit" aria-expanded="false" data-i18n="groupRename">Rename</button>
+    </div>
     <div class="card" id="groupCard" hidden>
-      <p data-i18n="groupRenameHint">Name the three groups as you like.</p>
       <label class="text-field"><span id="groupLbl0"></span><input type="text" maxlength="20" data-group="0"></label>
       <label class="text-field"><span id="groupLbl1"></span><input type="text" maxlength="20" data-group="1"></label>
       <label class="text-field"><span id="groupLbl2"></span><input type="text" maxlength="20" data-group="2"></label>
@@ -146,7 +151,6 @@
     <div class="btn-row" id="customBar" hidden>
       <button class="btn primary" type="button" id="addProfile" data-i18n="addProfile">Add profile</button>
     </div>
-    <p class="hint" id="customHint" hidden data-i18n="comboHint"></p>
     <div class="card" id="comboGapCard" hidden>
       <label class="field"><span data-i18n="comboGap">Max pause between inputs</span>
         <span class="num"><input type="number" id="comboGap" min="0.3" max="3" step="0.1"><em>s</em></span></label>
@@ -155,28 +159,21 @@
     <h2 class="section-title" data-i18n="regenTitle">Regen braking</h2>
     <div class="card">
       <label class="field"><span data-i18n="brakeRegen">Brake regen current</span>
-        <span class="num"><input type="number" min="0" max="150" step="1" data-key="brk_reg"><em>A</em></span>
-        <small data-i18n="brakeRegenHint">Current applied while the brake lever is pulled.</small></label>
+        <span class="num"><input type="number" min="0" max="150" step="1" data-key="brk_reg"><em>A</em></span></label>
       <label class="field"><span data-i18n="offRegen">Off-throttle regen current</span>
-        <span class="num"><input type="number" min="0" max="150" step="1" data-key="brk_off"><em>A</em></span>
-        <small data-i18n="offRegenHint">Current applied when the throttle is released. 0 disables coasting regen.</small></label>
+        <span class="num"><input type="number" min="0" max="150" step="1" data-key="brk_off"><em>A</em></span></label>
       <label class="field"><span data-i18n="brakeRamp">Brake ramp</span>
-        <span class="num"><input type="number" min="0" max="250" step="1" data-key="brk_ramp"><em>A/s</em></span>
-        <small data-i18n="brakeRampHint">How fast the brake current builds up. 0 applies it at once.</small></label>
+        <span class="num"><input type="number" min="0" max="250" step="1" data-key="brk_ramp"><em>A/s</em></span></label>
     </div>
 
     <h2 class="section-title" data-i18n="cruiseTitle">Cruise control</h2>
     <div class="card">
-      <p data-i18n="cruiseText">Hold the throttle steady and the scooter keeps that speed.</p>
       <label class="field"><span data-i18n="cruiseOn">Cruise control on</span>
-        <span class="switch"><input type="checkbox" data-key="cruise_en"><i></i></span>
-        <small data-i18n="cruiseOnHint">Off by default.</small></label>
+        <span class="switch"><input type="checkbox" data-key="cruise_en"><i></i></span></label>
       <label class="field"><span data-i18n="cruiseHold">Hold time</span>
-        <span class="num"><input type="number" min="1.5" max="10" step="0.5" data-key="cruise_hold"><em>s</em></span>
-        <small data-i18n="cruiseHoldHint">How long the throttle must stay steady.</small></label>
+        <span class="num"><input type="number" min="1.5" max="10" step="0.5" data-key="cruise_hold"><em>s</em></span></label>
       <label class="field"><span data-i18n="cruiseMin">Minimum speed</span>
-        <span class="num"><input type="number" min="5" max="30" step="1" data-key="cruise_min" data-conv="speed"><em data-unit="speed">km/h</em></span>
-        <small data-i18n="cruiseMinHint">Cruise control only starts above this speed.</small></label>
+        <span class="num"><input type="number" min="5" max="30" step="1" data-key="cruise_min" data-conv="speed"><em data-unit="speed">km/h</em></span></label>
     </div>
 
     <details class="adv">
@@ -214,25 +211,20 @@
       </div>
       <div class="card">
         <h2 data-i18n="dashCards">Cards</h2>
-        <p data-i18n="dashCardsHint">Switch cards on or off and change their order. The layout applies to this device.</p>
         <ul class="card-list" id="cardList"></ul>
       </div>
       <div class="card">
         <h2 data-i18n="dialViewsTitle">Speedometer values</h2>
-        <p data-i18n="dialViewsHint">Choose what the big number and the ring show.</p>
         <label class="text-field"><span data-i18n="dialViewsLabel">Shows</span><select id="dialViewSelect"></select></label>
       </div>
       <div class="card">
         <h2 data-i18n="warnTitle">Warnings</h2>
-        <p data-i18n="warnHint">The dashboard shows a warning when a value goes beyond its limit. Tap a warning to dismiss it. The limits apply to this device.</p>
         <label class="field"><span data-i18n="warnOn">Show warnings</span>
           <span class="switch"><input type="checkbox" id="warnOn"><i></i></span></label>
         <label class="field"><span data-i18n="warnVib">Vibrate</span>
-          <span class="switch"><input type="checkbox" id="warnVib"><i></i></span>
-          <small data-i18n="warnVibHint">Not available on every phone and browser.</small></label>
+          <span class="switch"><input type="checkbox" id="warnVib"><i></i></span></label>
         <label class="field"><span data-i18n="warnSnd">Beep</span>
-          <span class="switch"><input type="checkbox" id="warnSnd"><i></i></span>
-          <small data-i18n="warnSndHint">Works after you tapped the dashboard once.</small></label>
+          <span class="switch"><input type="checkbox" id="warnSnd"><i></i></span></label>
         <ul class="card-list warn-rules" id="warnRules"></ul>
         <div class="btn-row"><button class="btn small" type="button" id="warnReset" data-i18n="warnReset">Reset limits</button></div>
       </div>
@@ -256,7 +248,6 @@
 
     <div class="card">
       <h2 data-i18n="fpRulesTitle">Finger profiles</h2>
-      <p data-i18n="fpRulesText">A regular finger (slot 10 and up) can start one of your own profiles.</p>
       <ul class="steps fmap" id="fmapList"></ul>
       <p class="hint" id="fmapNote" hidden></p>
       <div class="btn-row"><button class="btn" type="button" id="fmapAdd" data-i18n="fpRulesAdd">Add rule</button></div>
@@ -264,29 +255,22 @@
 
     <div class="card">
       <h2 data-i18n="valetTitle">Valet mode</h2>
-      <p data-i18n="valetText">Caps speed and power for everybody.</p>
       <label class="field"><span data-i18n="valetOn">Valet mode on</span>
-        <span class="switch"><input type="checkbox" data-key="valet_on"><i></i></span>
-        <small data-i18n="valetOnHint">Takes effect at once.</small></label>
+        <span class="switch"><input type="checkbox" data-key="valet_on"><i></i></span></label>
       <label class="field"><span data-i18n="valetSpd">Max speed</span>
-        <span class="num"><input type="number" min="3" max="40" step="1" data-key="valet_spd" data-conv="speed"><em data-unit="speed">km/h</em></span>
-        <small data-i18n="valetSpdHint">Upper limit of every mode.</small></label>
+        <span class="num"><input type="number" min="3" max="40" step="1" data-key="valet_spd" data-conv="speed"><em data-unit="speed">km/h</em></span></label>
       <label class="field"><span data-i18n="valetCur">Max current</span>
-        <span class="num"><input type="number" min="3" max="100" step="1" data-key="valet_cur"><em>A</em></span>
-        <small data-i18n="valetCurHint">Upper limit of the motor current.</small></label>
+        <span class="num"><input type="number" min="3" max="100" step="1" data-key="valet_cur"><em>A</em></span></label>
     </div>
 
     <div class="card">
       <h2 data-i18n="alarmTitle">Theft alarm</h2>
-      <p data-i18n="alarmText">While the scooter is locked, the lights flash when the wheel turns. An open dashboard also warns the phone. It needs the fingerprint reader, because only that locks the scooter.</p>
       <label class="field"><span data-i18n="alarmOn">Alarm on</span>
         <span class="switch"><input type="checkbox" data-key="alarm_en"><i></i></span></label>
       <label class="field"><span data-i18n="alarmSens">Triggers above</span>
-        <span class="num"><input type="number" min="0.3" max="10" step="0.1" data-key="alarm_spd" data-conv="speed"><em data-unit="speed">km/h</em></span>
-        <small data-i18n="alarmSensHint">Wheel speed. A lower value reacts to a small push, but also to a shaking scooter.</small></label>
+        <span class="num"><input type="number" min="0.3" max="10" step="0.1" data-key="alarm_spd" data-conv="speed"><em data-unit="speed">km/h</em></span></label>
       <label class="field"><span data-i18n="alarmDur">Duration</span>
-        <span class="num"><input type="number" min="5" max="300" step="5" data-key="alarm_dur"><em>s</em></span>
-        <small data-i18n="alarmDurHint">The alarm lasts this long after the last movement.</small></label>
+        <span class="num"><input type="number" min="5" max="300" step="5" data-key="alarm_dur"><em>s</em></span></label>
       <div class="btn-row"><button class="btn" type="button" id="alarmTest" data-i18n="alarmTest">Test alarm</button></div>
     </div>
   </section>
@@ -309,7 +293,6 @@
     </div>
     <div class="card">
       <h2 data-i18n="diagLog">Event log</h2>
-      <p class="hint" data-i18n="diagLogHint">The last events since the start of the VCU. The time is the time since the start.</p>
       <ol class="event-log" id="diagLog"></ol>
       <div class="btn-row">
         <button class="btn" type="button" id="diagCopy" data-i18n="diagCopy">Copy report</button>
@@ -323,13 +306,11 @@
     <div class="grid cols">
       <div class="card">
         <h2 data-i18n="wifiExisting">Existing WiFi</h2>
-        <p data-i18n="wifiExistingText">The VCU joins this network at start. Leave the name empty to always use its own access point.</p>
         <label class="text-field"><span data-i18n="networkName">Network name</span><input type="text" id="w-ssid" maxlength="32" autocomplete="off"></label>
         <label class="text-field"><span data-i18n="password">Password</span><input type="password" id="w-pass" maxlength="64" autocomplete="off"></label>
       </div>
       <div class="card">
         <h2 data-i18n="wifiAp">Own access point</h2>
-        <p data-i18n="wifiApText">Used when the network above is empty or not reachable.</p>
         <label class="text-field"><span data-i18n="networkName">Network name</span><input type="text" id="w-apssid" maxlength="32" autocomplete="off"></label>
         <label class="text-field"><span data-i18n="password">Password</span><input type="password" id="w-appass" maxlength="64" autocomplete="off"></label>
         <label class="field"><span data-i18n="hidden">Hidden network</span>
@@ -353,14 +334,12 @@
         <h3 data-i18n="themeTitle">Theme</h3>
         <div class="presets" id="presets"></div>
         <div class="colors" id="colors"></div>
-        <p data-i18n="themeHint">The colors are stored in this browser only and apply to the dashboard too.</p>
         <div class="btn-row"><button class="btn small" id="themeReset" data-i18n="resetTheme">Reset colors</button></div>
       </div>
     </div>
 
     <h2 class="section-title" data-i18n="backupTitle">Backup</h2>
     <div class="card">
-      <p data-i18n="backupText">Saves the drive modes, own profiles, shortcuts, regen and tuning values and the settings of this app (theme, language, units, dashboard, warnings) to a file. WiFi passwords and fingerprints are not included.</p>
       <div class="btn-row">
         <button class="btn" type="button" id="backupExport" data-i18n="backupExport">Export backup</button>
         <button class="btn" type="button" id="backupImport" data-i18n="backupImport">Import backup</button>
@@ -380,15 +359,12 @@
       </div>
       <div class="card">
         <h3 data-i18n="fwUpdate">Firmware update</h3>
-        <p data-i18n="fwUpdateText">Upload a new firmware.bin over WiFi.</p>
         <a class="btn" href="/ota" data-i18n="fwOpenUpdater">Open updater</a>
       </div>
       <div class="card" id="updateCard">
         <h3 data-i18n="updTitle">Update check</h3>
-        <p data-i18n="updText">Asks GitHub for the newest release. This needs internet on your phone, which the VCU access point does not provide.</p>
         <label class="field"><span data-i18n="updAuto">Check automatically</span>
-          <span class="switch"><input type="checkbox" id="updAuto"><i></i></span>
-          <small data-i18n="updAutoHint">At most once a day while the settings are open.</small></label>
+          <span class="switch"><input type="checkbox" id="updAuto"><i></i></span></label>
         <p id="updResult" class="upd-result" aria-live="polite"></p>
         <pre class="upd-notes" id="updNotes" hidden></pre>
         <div class="btn-row">

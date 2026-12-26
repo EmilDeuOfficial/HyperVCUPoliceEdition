@@ -303,7 +303,14 @@ public:
     uint16_t comboGapMs = 1500;
     // True if the shortcut does not clash with another one (equal, or the start or end of it).
     // skipSlot is a custom profile and skipMaster the master shortcut that are left out of the check.
-    bool comboFree(const Shortcut& s, int8_t skipSlot, bool skipMaster);
+    bool comboFree(const Shortcut& s, int8_t skipSlot, bool skipMaster, bool skipPolice = false);
+
+    // Police mode: its shortcut switches the screen of the display on and limits every gear to POLICE_KMH with the
+    // settings of the normal gears. The same shortcut ends it and brings the previous state back. Empty = off.
+    static constexpr float POLICE_KMH = 20.0f;
+    Shortcut policeCombo;
+    bool policeActive = false;
+    void togglePolice(VehicleControls::ControlState& controls);
 
     VehicleControls& controls;
     VescUart vesc;
@@ -334,6 +341,14 @@ public:
     void resetTrip();
     void setDisplayOff(bool off);                 // Dark screen of the original display, stored at once
     void setOdoKm(float km);
+
+    // A new odometer value from the web interface only counts after a shortcut on the scooter:
+    // brake lever 3 times, then left indicator, within ODO_CONFIRM_MS.
+    static constexpr uint32_t ODO_CONFIRM_MS = 30000;
+    void requestOdoKm(float km);      // Waits for the confirmation
+    void cancelOdoKm(){ odoPendingKm = -1; }
+    float getOdoPendingKm(){ return odoPendingKm >= 0 && (int32_t)(millis() - odoPendingUntil) < 0 ? odoPendingKm : -1; }
+    uint32_t getOdoPendingMs(){ return getOdoPendingKm() < 0 ? 0 : odoPendingUntil - millis(); }
 
 protected:
     void task(void * pvParameters);
@@ -386,6 +401,13 @@ protected:
     float shapeThrottle(float raw);
     float thrRamped = 0;
     uint32_t lastShapeMs = 0;
+
+    bool policeWasBlank = false; // Screen state before the police mode
+
+    volatile float odoPendingKm = -1; // Odometer value that waits for its confirmation, -1 none
+    uint32_t odoPendingUntil = 0;
+    volatile bool odoArm = false;     // A new request: older inputs do not count for the confirmation
+    Shortcut odoCombo;
 
     void updateAlarm();
     uint32_t alarmUntilMs = 0;

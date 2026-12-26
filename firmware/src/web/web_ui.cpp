@@ -171,6 +171,7 @@ static void handleState(AsyncWebServerRequest* request){
     const VehicleControls::ControlState& ctl = v->getControlState();
     float maxKmh = v->curDriveMode ? v->curDriveMode->maxSpeed : 0;
     float maxA = v->curDriveMode ? v->curDriveMode->maxCurrent : 0;
+    if(v->policeActive) maxKmh = min(maxKmh, VCU::POLICE_KMH);
     if(v->valetActive){
         maxKmh = min(maxKmh, v->valetSpeedKmh); // The dial scale follows the valet limit
         maxA = min(maxA, v->valetMaxCurrent);
@@ -207,9 +208,9 @@ static void handleState(AsyncWebServerRequest* request){
         "\"odo\":%.2f,\"trkm\":%.2f,\"trwh\":%.1f,\"trs\":%lu,\"trmax\":%.1f,",
         fin(v->getOdoKm()), fin(v->getTripKm()), fin(v->getTripWh()), (unsigned long)v->getTripSeconds(), fin(v->getTripMaxKmh()));
     json += buf;
-    snprintf(buf, sizeof(buf), "\"alarm\":%d,\"alarms\":%lu,\"valet\":%d,\"cruise\":%.0f,\"fprof\":%d,\"fwOk\":%d,\"fwLim\":%d,\"pkw\":%.0f,\"dispOff\":%d,",
+    snprintf(buf, sizeof(buf), "\"alarm\":%d,\"alarms\":%lu,\"valet\":%d,\"cruise\":%.0f,\"fprof\":%d,\"fwOk\":%d,\"fwLim\":%d,\"pkw\":%.0f,\"dispOff\":%d,\"police\":%d,",
         v->alarmActive, (unsigned long)v->alarmCount, v->valetActive, fin(v->getCruiseKmh()), v->fingerProfile, v->fwAvailable, v->isFwLimited(),
-        fin(v->getPeakW()), v->controls.displayBlank ? 1 : 0);
+        fin(v->getPeakW()), v->controls.displayBlank ? 1 : 0, v->policeActive);
     json += buf;
 
     json += "\"cells\":[";
@@ -224,6 +225,7 @@ static void handleState(AsyncWebServerRequest* request){
     const char* pname = "";
     if(isCustom) pname = v->customModes[pid - VCU::NUMDRIVESUBMODES * VCU::NUMDRIVEMODES].name; // Name of the profile
     else if(pid >= 0 && v->curDriveMode) pname = v->curDriveMode->name;
+    json += "\"odoPend\":" + String(v->getOdoPendingKm(), 1) + ",\"odoLeft\":" + String((v->getOdoPendingMs() + 999) / 1000) + ",";
     json += "\"pid\":" + String(pid) + ",\"pname\":" + jsonStr(pname);
     json += ",\"gname\":" + jsonStr(isCustom && v->curDriveMode ? v->curDriveMode->name : "") + ","; // Own name of the gear in an own profile
 
@@ -282,6 +284,7 @@ static void handleConfigGet(AsyncWebServerRequest* request){
         json += customJson(v->customModes[n]);
     }
     json += "],\"masterCombo\":\"" + VCU::shortcutToString(v->masterCombo) + "\",";
+    json += "\"policeCombo\":\"" + VCU::shortcutToString(v->policeCombo) + "\",";
     snprintf(buf, sizeof(buf), "\"comboGap\":%u,\"comboMinInputs\":%u,\"comboMaxInputs\":%u,\"maxSteps\":%u,", v->comboGapMs, VCU::COMBO_MIN_INPUTS, VCU::COMBO_MAX_INPUTS, VCU::SHORTCUT_MAX_STEPS);
     json += buf;
     snprintf(buf, sizeof(buf), "\"alarm\":{\"en\":%d,\"spd\":%.1f,\"dur\":%u},", v->alarmEnabled, v->alarmSpeedKmh, v->alarmSeconds);
@@ -375,6 +378,13 @@ static ApplyResult applyConfigParam(VCU* v, const String& key, const String& val
         }
         if(!strcmp(field, "name")){ VCU::setProfileName(p.name, value.c_str()); return APPLY_OK; }
         return APPLY_UNKNOWN;
+    }
+    if(key == "police_combo"){
+        VCU::Shortcut sc;
+        if(!VCU::parseShortcut(value.c_str(), sc)) return APPLY_UNKNOWN;
+        if(!v->comboFree(sc, -1, false, true)) return APPLY_CONFLICT;
+        v->policeCombo = sc;
+        return APPLY_OK;
     }
     if(key == "master_combo"){
         VCU::Shortcut sc;
@@ -570,7 +580,9 @@ void WebUI::setupApi(){
             sendError(r, 400, "No distance sent");
             return;
         }
-        theVcu->setOdoKm(r->getParam("km", true)->value().toFloat());
+        float km = r->getParam("km", true)->value().toFloat();
+        if(km < 0) theVcu->cancelOdoKm();
+        else theVcu->requestOdoKm(km); // Counts after the shortcut on the scooter
         sendOk(r);
     });
     server.on("/api/wifi", HTTP_GET, handleWifiGet);

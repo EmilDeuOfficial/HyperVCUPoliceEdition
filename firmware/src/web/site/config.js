@@ -4,11 +4,11 @@
 const MODE_FIELDS = [
   { key: 'cur', label: 'maxCurrent', unit: 'A', type: 'num', min: 0, max: 100, step: 1 },
   { key: 'spd', label: 'maxSpeed', unit: 'km/h', type: 'num', min: 0, max: 100, step: 1 },
-  { key: 'cm', label: 'currentThrottle', type: 'sw', hint: 'currentThrottleHint' },
-  { key: 'zs', label: 'zeroStart', type: 'sw', hint: 'zeroStartHint' },
-  { key: 'crv', label: 'throttleCurve', type: 'curve', hint: 'throttleCurveHint' },
-  { key: 'rmp', label: 'throttleRamp', unit: 's', type: 'num', min: 0, max: 5, step: 0.1, hint: 'throttleRampHint' },
-  { key: 'fw', label: 'fieldWeak', type: 'sw', hint: 'fieldWeakHint' },
+  { key: 'cm', label: 'currentThrottle', type: 'sw' },
+  { key: 'zs', label: 'zeroStart', type: 'sw' },
+  { key: 'crv', label: 'throttleCurve', type: 'curve' },
+  { key: 'rmp', label: 'throttleRamp', unit: 's', type: 'num', min: 0, max: 5, step: 0.1 },
+  { key: 'fw', label: 'fieldWeak', type: 'sw' },
 ];
 
 /* Plot of the throttle curve: throttle in, power out. The exponent is 2^(curve/100), as in the VCU. */
@@ -21,6 +21,12 @@ function curvePath(crv) {
     pts.push(`${(x * 100).toFixed(1)},${(50 - Math.pow(x, exp) * 50).toFixed(1)}`);
   }
   return 'M' + pts.join(' L');
+}
+
+/* The part of the slider track that is colored: from the middle (linear) to the knob */
+function curveFill(crv) {
+  const pos = 50 + Number(crv) / 2;
+  return `--a:${Math.min(50, pos)}%;--b:${Math.max(50, pos)}%`;
 }
 
 function curveText(crv) {
@@ -36,6 +42,7 @@ document.addEventListener('input', e => {
   const crv = Number(range.value);
   $('.curve-plot path.line', box).setAttribute('d', curvePath(crv));
   $('output', box).textContent = curveText(crv);
+  range.style.cssText = curveFill(crv);
 });
 
 const THEME_COLORS = [['accent', 'colAccent'], ['limit', 'colLimit'], ['bg', 'colBg'], ['panel', 'colPanel'], ['text', 'colText']];
@@ -52,6 +59,7 @@ let fwVersion = '';
 /* ---------- Tabs ---------- */
 
 function showTab(name) {
+  closePicker();
   $$('.tab').forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.tab === name)));
   $$('.pane').forEach(p => { p.hidden = p.id !== 'pane-' + name; });
   lsSet('tab', name);
@@ -71,20 +79,18 @@ function profileFields(prefix, m) {
     const val = m[f.key] ?? 0;
     if (f.type === 'curve') {
       html += `<div class="field curve-field"><span>${t(f.label)}</span><output>${curveText(val)}</output>
-        <input type="range" min="-100" max="100" step="5" data-key="${key}" data-curve value="${val}" aria-label="${t(f.label)}">
-        <svg class="curve-plot" viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true"><path class="diag" d="M0,50 L100,0"/><path class="line" d="${curvePath(val)}"/></svg>
-        <small>${t(f.hint)}</small></div>`;
+        <input type="range" min="-100" max="100" step="5" data-key="${key}" data-curve value="${val}" style="${curveFill(val)}" aria-label="${t(f.label)}">
+        <svg class="curve-plot" viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true"><path class="diag" d="M0,50 L100,0"/><path class="line" d="${curvePath(val)}"/></svg></div>`;
     } else if (f.type === 'num') {
       const isSpeed = f.key === 'spd';
       const shown = isSpeed ? Math.round(toSpeed(val) * 10) / 10 : val;
       const max = isSpeed ? Math.round(toSpeed(f.max)) : f.max;
       const step = isSpeed && units === 'mph' ? 'any' : f.step;
       html += `<label class="field"><span>${t(f.label)}</span>
-        <span class="num"><input type="number" min="${f.min}" max="${max}" step="${step}" data-key="${key}"${isSpeed ? ' data-conv="speed"' : ''} value="${shown}"><em>${isSpeed ? speedUnit() : f.unit}</em></span>${f.hint ? `<small>${t(f.hint)}</small>` : ''}</label>`;
+        <span class="num"><input type="number" min="${f.min}" max="${max}" step="${step}" data-key="${key}"${isSpeed ? ' data-conv="speed"' : ''} value="${shown}"><em>${isSpeed ? speedUnit() : f.unit}</em></span></label>`;
     } else {
       html += `<label class="field"><span>${t(f.label)}</span>
-        <span class="switch"><input type="checkbox" data-key="${key}" ${val ? 'checked' : ''}><i></i></span>
-        <small>${t(f.hint)}</small></label>`;
+        <span class="switch"><input type="checkbox" data-key="${key}" ${val ? 'checked' : ''}><i></i></span></label>`;
     }
   }
   return html;
@@ -129,7 +135,7 @@ const comboInputs = steps => steps.reduce((sum, s) => sum + s.count, 0);
 
 function comboSteps(id) {
   if (comboDraft[id]) return comboDraft[id];
-  return parseCombo(id === 'master' ? cfg.masterCombo : cfg.custom[id].combo);
+  return parseCombo(id === 'master' ? cfg.masterCombo : id === 'police' ? cfg.policeCombo : cfg.custom[id].combo);
 }
 
 function comboEditor(id) {
@@ -162,8 +168,8 @@ async function commitCombo(id, steps) {
   if (steps.length && (total < cfg.comboMinInputs || total > cfg.comboMaxInputs)) { renderModes(); return; }
   const text = comboText(steps);
   try {
-    await api('/api/config', { [id === 'master' ? 'master_combo' : `c${id}_combo`]: text });
-    if (id === 'master') cfg.masterCombo = text; else cfg.custom[id].combo = text;
+    await api('/api/config', { [id === 'master' ? 'master_combo' : id === 'police' ? 'police_combo' : `c${id}_combo`]: text });
+    if (id === 'master') cfg.masterCombo = text; else if (id === 'police') cfg.policeCombo = text; else cfg.custom[id].combo = text;
     setDirty(true);
   } catch (err) {
     toast(t(err.status === 409 ? 'comboUsed' : 'applyFail'), true);
@@ -171,6 +177,9 @@ async function commitCombo(id, steps) {
   delete comboDraft[id];
   renderModes();
 }
+
+/* 'master', 'police' or the number of an own profile */
+const comboId = editor => (/^\d+$/.test(editor.dataset.comboId) ? Number(editor.dataset.comboId) : editor.dataset.comboId);
 
 function stepsFromDom(editor) {
   return $$('li', editor).map(li => ({
@@ -182,13 +191,13 @@ function stepsFromDom(editor) {
 document.addEventListener('change', e => {
   const editor = e.target.closest('[data-combo-id]');
   if (!editor || !e.target.closest('[data-step]')) return;
-  commitCombo(editor.dataset.comboId === 'master' ? 'master' : Number(editor.dataset.comboId), stepsFromDom(editor));
+  commitCombo(comboId(editor), stepsFromDom(editor));
 });
 
 document.addEventListener('click', e => {
   const editor = e.target.closest('[data-combo-id]');
   if (!editor) return;
-  const id = editor.dataset.comboId === 'master' ? 'master' : Number(editor.dataset.comboId);
+  const id = comboId(editor);
   const steps = stepsFromDom(editor);
   if (e.target.closest('[data-step-add]')) {
     steps.push({ type: 5, count: 1 });
@@ -278,14 +287,19 @@ function renderModes() {
   const host = $('#modeCards');
   if (custom) host.replaceChildren(...cfg.custom.map((p, n) => (p.en ? customCard(n, p) : null)).filter(Boolean));
   else host.replaceChildren(...cfg.modes[activeSet].map((m, i) => modeCard(activeSet, i, m)));
+  if (activeSet === 0) {
+    const card = document.createElement('div');
+    card.className = 'card mode-card combo-card';
+    card.innerHTML = `<h3>${t('policeTitle')}</h3><p>${t('policeHint')}</p>` + comboEditor('police');
+    host.appendChild(card);
+  }
   if (activeSet === 1) {
     const card = document.createElement('div');
     card.className = 'card mode-card master combo-card';
-    card.innerHTML = `<h3>${t('masterComboTitle')}</h3><p>${t('masterComboHint')}</p>` + comboEditor('master');
+    card.innerHTML = `<h3>${t('masterComboTitle')}</h3>` + comboEditor('master');
     host.appendChild(card);
   }
   $('#comboGapCard').hidden = activeSet === 0;
-  $('#customHint').hidden = activeSet === 0;
   $('#comboGap').value = (cfg.comboGap / 1000).toFixed(1);
   const used = cfg.custom.filter(p => p.en).length;
   $('#customBar').hidden = !custom;
@@ -565,19 +579,125 @@ function renderPresets() {
 }
 
 function renderColors() {
+  closePicker();
   $('#colors').replaceChildren(...THEME_COLORS.map(([key, label]) => {
     const row = document.createElement('div');
     row.className = 'color-row';
-    row.innerHTML = `<span>${t(label)}</span><code>${theme[key]}</code><input type="color" value="${theme[key]}" aria-label="${t(label)}">`;
-    const input = $('input', row);
-    input.addEventListener('input', () => {
-      theme[key] = input.value;
-      $('code', row).textContent = input.value;
-      updateTheme();
-    });
+    row.innerHTML = `<span>${t(label)}</span><code>${theme[key]}</code><button type="button" class="swatch" data-color="${key}" style="--c:${theme[key]}" aria-label="${t(label)}" aria-haspopup="dialog"></button>`;
     return row;
   }));
 }
+
+/* ---------- Color picker ----------
+   One small panel for all colors: a field for saturation and brightness, a hue bar and the hex value. */
+
+let picker = null;
+let pick = null; /* { key, h, s, v, swatch } of the color that is open */
+
+function hexToHsv(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h * 60, s: max ? d / max : 0, v: max };
+}
+
+function hsvToHex(h, s, v) {
+  const f = n => {
+    const k = (n + h / 60) % 6;
+    return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255).toString(16).padStart(2, '0');
+  };
+  return '#' + f(5) + f(3) + f(1);
+}
+
+function buildPicker() {
+  picker = document.createElement('div');
+  picker.className = 'picker';
+  picker.hidden = true;
+  picker.setAttribute('role', 'dialog');
+  picker.innerHTML = `<div class="picker-area" tabindex="0"><i></i></div>
+    <input type="range" class="picker-hue" min="0" max="360" step="1" aria-label="Hue">
+    <div class="picker-foot"><span class="picker-now"></span><input type="text" class="picker-hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hex"></div>`;
+  document.body.appendChild(picker);
+  const area = $('.picker-area', picker);
+  const move = e => {
+    const r = area.getBoundingClientRect();
+    pick.s = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    pick.v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    applyPick();
+  };
+  area.addEventListener('pointerdown', e => { area.setPointerCapture(e.pointerId); move(e); });
+  area.addEventListener('pointermove', e => { if (area.hasPointerCapture(e.pointerId)) move(e); });
+  area.addEventListener('keydown', e => {
+    const step = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, 0.02], ArrowDown: [0, -0.02] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    pick.s = Math.max(0, Math.min(1, pick.s + step[0]));
+    pick.v = Math.max(0, Math.min(1, pick.v + step[1]));
+    applyPick();
+  });
+  $('.picker-hue', picker).addEventListener('input', e => { pick.h = Number(e.target.value); applyPick(); });
+  $('.picker-hex', picker).addEventListener('input', e => {
+    const hex = '#' + e.target.value.replace('#', '').toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(hex)) return;
+    Object.assign(pick, hexToHsv(hex));
+    applyPick(true);
+  });
+}
+
+/* Shows the color in the panel and applies it. keepText leaves the hex field alone while it is typed in. */
+function applyPick(keepText) {
+  const hex = hsvToHex(pick.h, pick.s, pick.v);
+  paintPick(hex, keepText);
+  theme[pick.key] = hex;
+  pick.swatch.style.setProperty('--c', hex);
+  pick.swatch.parentElement.querySelector('code').textContent = hex;
+  updateTheme();
+}
+
+function paintPick(hex, keepText) {
+  const area = $('.picker-area', picker);
+  area.style.setProperty('--hue', pick.h);
+  const dot = area.firstElementChild;
+  dot.style.left = (pick.s * 100) + '%';
+  dot.style.top = ((1 - pick.v) * 100) + '%';
+  dot.style.background = hex;
+  $('.picker-hue', picker).value = Math.round(pick.h);
+  $('.picker-now', picker).style.background = hex;
+  if (!keepText) $('.picker-hex', picker).value = hex;
+}
+
+function openPicker(swatch) {
+  if (!picker) buildPicker();
+  const key = swatch.dataset.color;
+  pick = { key, swatch, ...hexToHsv(theme[key]) };
+  picker.hidden = false;
+  paintPick(theme[key]);
+  /* Below the swatch, or above it when there is not enough room. Never outside the screen. */
+  const r = swatch.getBoundingClientRect(), w = picker.offsetWidth, h = picker.offsetHeight;
+  const below = r.bottom + 8 + h <= window.innerHeight || r.top < h + 8;
+  picker.style.left = (Math.max(8, Math.min(r.right - w, document.documentElement.clientWidth - w - 8)) + window.scrollX) + 'px';
+  picker.style.top = ((below ? r.bottom + 8 : r.top - h - 8) + window.scrollY) + 'px';
+  picker.style.transformOrigin = (below ? 'top' : 'bottom') + ' right';
+}
+
+function closePicker() {
+  if (picker) picker.hidden = true;
+  pick = null;
+}
+
+document.addEventListener('pointerdown', e => {
+  if (pick && !picker.contains(e.target) && !e.target.closest('[data-color]')) closePicker();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && pick) { pick.swatch.focus(); closePicker(); }
+});
+$('#colors').addEventListener('click', e => {
+  const swatch = e.target.closest('[data-color]');
+  if (!swatch) return;
+  if (pick && pick.swatch === swatch) closePicker(); else openPicker(swatch);
+});
 
 function updateTheme() {
   applyTheme(theme);
@@ -814,7 +934,36 @@ $('#odoSave').addEventListener('click', async () => {
     await api('/api/odo', { km: fromSpeed(shown).toFixed(2) }); /* the VCU counts in km */
     odoShown = $('#odoInput').value;
     markOdoChanged();
-    toast(t('odoDone'));
+    odoWanted = fromSpeed(shown); /* set only after the shortcut on the scooter */
+    $('#odoLeft').textContent = '';
+    $('#odoConfirm').hidden = false;
+  } catch (err) {
+    toast(t('applyFail'), true);
+  }
+});
+
+/* The panel stays until the value was confirmed on the scooter, cancelled or has expired */
+let odoWanted = null;
+let odoSeen = false; /* the VCU has reported the waiting value */
+function renderOdoConfirm(s) {
+  const waiting = s.odoPend >= 0;
+  if (waiting) {
+    odoSeen = true;
+    if (odoWanted === null) odoWanted = s.odoPend;
+    $('#odoLeft').textContent = s.odoLeft + ' s';
+  } else if (odoSeen) {
+    toast(t(Math.abs(s.odo - odoWanted) < 1 ? 'odoDone' : 'odoExpired'), Math.abs(s.odo - odoWanted) >= 1);
+    odoWanted = null;
+    odoSeen = false;
+  }
+  $('#odoConfirm').hidden = !waiting && odoWanted === null;
+}
+$('#odoCancel').addEventListener('click', async () => {
+  try {
+    await api('/api/odo', { km: -1 });
+    odoWanted = null;
+    odoSeen = false;
+    $('#odoConfirm').hidden = true;
   } catch (err) {
     toast(t('applyFail'), true);
   }
@@ -840,6 +989,7 @@ function buildBackup() {
       cruise: pick(cfg.cruise, ['en', 'hold', 'min']),
       fmap: cfg.fmap,
       masterCombo: cfg.masterCombo,
+      policeCombo: cfg.policeCombo,
       comboGap: cfg.comboGap,
       pid: pick(cfg.pid, ['p', 'i', 'd']),
       brake: pick(cfg.brake, ['reg', 'off', 'ramp']),
@@ -917,12 +1067,14 @@ function backupToParams(v) {
   /* Finger rules come last: they refer to the profiles above */
   if (typeof v.fmap === 'string' && fmapParse(v.fmap, slots)) body.fmap = v.fmap;
   if (isCombo(v.masterCombo) || v.masterCombo === '') combos.master_combo = v.masterCombo;
+  if (isCombo(v.policeCombo) || v.policeCombo === '') combos.police_combo = v.policeCombo;
   return { body, combos };
 }
 
 function normalizeCfg(c) {
   c.custom = c.custom || [];
   c.masterCombo = c.masterCombo || '';
+  c.policeCombo = c.policeCombo || '';
   c.comboGap = c.comboGap || 1500;
   c.comboMinInputs = c.comboMinInputs || 3;
   c.comboMaxInputs = c.comboMaxInputs || 12;
@@ -943,7 +1095,7 @@ async function importBackup(file) {
   const { body, combos } = backupToParams(data.vcu);
   try {
     /* Free all shortcuts first, so a backup that swaps two of them does not clash with the current ones */
-    const clear = { master_combo: '' };
+    const clear = { master_combo: '', police_combo: '' };
     cfg.custom.forEach((_, n) => { clear[`c${n}_combo`] = ''; });
     await api('/api/config', clear);
     if (Object.keys(body).length) await api('/api/config', body);
@@ -1294,6 +1446,7 @@ function renderState(s) {
   setText('s-trwh', fmt(trip.wh, 0) + ' Wh');
   setText('s-trcons', trip.cons === null ? '-' : fmt(trip.cons, 1) + ' ' + consUnit());
   setText('s-odo', fmt(trip.odo, 1) + ' ' + distUnit());
+  renderOdoConfirm(s);
   if (document.activeElement !== $('#odoInput') && !$('#odoSave').classList.contains('primary')) {
     odoShown = trip.odo.toFixed(1);
     $('#odoInput').value = odoShown; /* a number that was typed but not applied yet stays */

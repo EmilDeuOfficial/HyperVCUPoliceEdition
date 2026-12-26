@@ -206,6 +206,7 @@ function render(s) {
   $('#chipZero').hidden = !s.zero;
   $('#chipLock').hidden = !s.locked;
   $('#chipValet').hidden = !s.valet;
+  $('#chipPolice').hidden = !s.police;
   $('#chipCruise').hidden = !s.cruise;
   if (s.cruise) setText('chipCruise', t('cruiseChip', { n: fmt(toSpeed(s.cruise), 0), u: speedUnit() }));
   $('#chipErr').hidden = !(s.err & 0x30) && !(s.fault > 0);

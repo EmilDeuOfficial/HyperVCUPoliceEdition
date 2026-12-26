@@ -2,7 +2,7 @@
 
 A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmware that drives a VESC motor controller and keeps the original display and controls.
 
-![Version](https://img.shields.io/badge/version-v1.5-brightgreen)
+![Version](https://img.shields.io/badge/version-v1.6-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-ESP32--S3-blue)
 ![Framework](https://img.shields.io/badge/framework-PlatformIO%20%2B%20Arduino-lightgrey)
 ![Scooter](https://img.shields.io/badge/scooter-Joyor%20T6E-orange)
@@ -121,7 +121,7 @@ The indicators sit under the speed. Under **Dashboard** in the settings you can 
 
 ### Trip, Warnings and Cells
 
-**Trip:** The trip counts distance, riding time, net energy (regeneration is subtracted) and the top speed. The odometer counts all distance. Both are written to flash only while the scooter stands and at most once a minute, so the last minute of a ride can be lost when the power is cut. Tap the **Trip** card on the dashboard for the details and to reset the trip. **Status > Trip** in the settings also lets you set the odometer, for example to match the value of your old display.
+**Trip:** The trip counts distance, riding time, net energy (regeneration is subtracted) and the top speed. The odometer counts all distance. A value set in the web interface waits for a confirmation on the scooter: pull the brake lever 3 times, then switch on the left indicator, within 30 seconds. Both are written to flash only while the scooter stands and at most once a minute, so the last minute of a ride can be lost when the power is cut. Tap the **Trip** card on the dashboard for the details and to reset the trip. **Status > Trip** in the settings also lets you set the odometer, for example to match the value of your old display.
 
 **Warnings:** The dashboard shows a pill for every active warning (red for serious ones). A warning appears after the value was beyond its limit for 1.5 s and goes away once it is a small margin inside the limit again. Tap a pill to dismiss it until the value is normal again. Limits and the vibration and beep switches are under **Dashboard > Warnings** and are stored in the browser of the device. There is no warning for high speed.
 
@@ -160,6 +160,10 @@ Under **Fingerprint > Finger profiles** a regular finger (slot 10 and up) can be
 ### Speedometer Value and Peak Power
 
 The **Power** card shows the highest battery power since the last trip reset (or start) in a small line below the value. **Settings > Dashboard > Speedometer value** chooses exactly one value for the big number and the ring: speed (default), power, battery, range, motor, controller or battery temperature, voltage or phase current. The ring and its scale use the unit of that value: speed up to the mode limit, power up to the mode current times the voltage, battery 0 to 100 %, temperatures up to 125 % of the limit (battery temperature 60 C), voltage and range up to a round number above the full battery value, phase current up to the mode current. Battery and range turn to the limit color when they get low. The big number gets smaller with every digit (from 100, from 1000 and from 10000) so it stays inside the scale numbers. If the value goes beyond the scale, the scale grows to the next round number (a peak of 1340 W changes 1000 W to 1500 W) and goes back after the value stayed well below it for a minute. The choice is stored in the browser and is part of the backup.
+
+### Police Mode
+
+A shortcut on the scooter (default: brake lever 3 times, then right indicator) switches the screen of the display on and limits every gear to 20 km/h with the settings of the normal gears, so the acceleration is the normal one. Cruise control is off while it runs. The same shortcut ends it and brings back the previous gear profile and screen state. It works for every rider because it only restricts, and it ends with a restart of the VCU. The shortcut is editable under **Drive modes > Normal profile**; removing all steps turns it off. It does not make a modified scooter road legal: the operating permit and the insurance are lost by the conversion, whatever mode is active.
 
 ### Screen Off
 
@@ -414,17 +418,24 @@ Scheme `MAJOR.MINOR`:
 | MAJOR | Incompatible change, for example a settings layout that has to be configured again |
 | MINOR | Every other release: new features and bug fixes |
 
-The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.5`, build `ab543e8`, `2026-11-03`). A revision ending in `-dirty` means the build contained uncommitted changes.
+The number lives in one place, `firmware/src/config/version.h`. The web interface shows it under **System > Firmware** together with the git revision and the build date (`1.6`, build `ab543e8`, `2026-11-03`). A revision ending in `-dirty` means the build contained uncommitted changes.
 
 To release:
 
 1. Change `VERSION_MAJOR` and `VERSION_MINOR` in `version.h`
 2. Add an entry to the changelog below
-3. Commit and tag it: `git tag v1.6`
+3. Commit and tag it: `git tag v1.7`
 
 ---
 
 ## Changelog
+
+### v1.6
+- Cleaner web interface: the long explanations are gone, pill shaped tabs and buttons, softer cards and short transitions. The explanations stay in this README
+- Own color picker, styled dropdowns, number arrows and sliders. Text on a bright accent color is dark now, so it stays readable
+- Fix: uneven spacing in the backup card and the diagnosis button row
+- A new odometer value only counts after a shortcut on the scooter (brake lever 3 times, then left indicator) within 30 s. `POST /api/odo` with a negative value cancels, `odoPend` and `odoLeft` in `/api/state`
+- Police mode: a shortcut switches the screen on and limits every gear to 20 km/h with the normal gears (`police_combo` setting, `police` in `/api/state`)
 
 ### v1.5
 - Power card: the peak power since the last trip reset in a small line below the value. The line with the battery current is gone

@@ -59,15 +59,18 @@ function loadTheme() {
   return theme;
 }
 
-function isLight(hex) {
+function luminance(hex) {
   const n = parseInt(hex.slice(1), 16);
   const lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-  return 0.2126 * lin(n >> 16 & 255) + 0.7152 * lin(n >> 8 & 255) + 0.0722 * lin(n & 255) > 0.4;
+  return 0.2126 * lin(n >> 16 & 255) + 0.7152 * lin(n >> 8 & 255) + 0.0722 * lin(n & 255);
 }
+const isLight = hex => luminance(hex) > 0.4;
 
 function applyTheme(theme) {
   const root = document.documentElement;
   root.style.setProperty('--accent', theme.accent);
+  /* Text on the accent color: white, or nearly black when the accent is too bright for white */
+  root.style.setProperty('--on-accent', luminance(theme.accent) > 0.3 ? '#07110a' : '#fff');
   root.style.setProperty('--limit', theme.limit);
   root.style.setProperty('--ink', theme.bg);
   root.style.setProperty('--panel', theme.panel);
@@ -287,7 +290,7 @@ function isNewer(remote, local) {
 async function fetchLatestRelease() {
   if (DEMO) {
     await new Promise(r => setTimeout(r, 400));
-    return { tag: 'v1.6', name: 'v1.6', url: 'https://github.com/' + UPDATE_REPO + '/releases/tag/v1.6', asset: '', notes: 'Demo release notes.\n- Example change', date: '2026-12-01T10:00:00Z' };
+    return { tag: 'v1.7', name: 'v1.7', url: 'https://github.com/' + UPDATE_REPO + '/releases/tag/v1.7', asset: '', notes: 'Demo release notes.\n- Example change', date: '2026-12-01T10:00:00Z' };
   }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 7000);
@@ -377,7 +380,7 @@ const demoCfg = {
     { en: 1, name: 'Sport', combo: '7:4,5:1', gears: [{ cur: 30, spd: 19, cm: 1, zs: 1, name: '' }, { cur: 40, spd: 25, cm: 1, zs: 1, name: '' }, { cur: 50, spd: 32, cm: 1, zs: 1, name: '' }] },
     demoEmptyCustom(), demoEmptyCustom(), demoEmptyCustom(), demoEmptyCustom(), demoEmptyCustom(),
   ],
-  masterCombo: '1:3,5:1', comboGap: 1500, comboMinInputs: 3, comboMaxInputs: 12, maxSteps: 6,
+  masterCombo: '1:3,5:1', policeCombo: '8:3,6:1', comboGap: 1500, comboMinInputs: 3, comboMaxInputs: 12, maxSteps: 6,
   pid: { p: 160, i: 2, d: 50, ilim: 500, ilimneg: -100 },
   brake: { reg: 15, off: 0, ramp: 15 },
   stock: [{ cur: 20, spd: 10, cm: 0, zs: 0 }, { cur: 30, spd: 15, cm: 0, zs: 0 }, { cur: 35, spd: 21, cm: 0, zs: 0 }],
@@ -408,14 +411,17 @@ function demoClash(x, y) {
 }
 function demoComboFree(text, skipSlot, skipMaster) {
   if (!skipMaster && demoClash(text, demoCfg.masterCombo)) return false;
+  if (skipSlot !== 'police' && demoClash(text, demoCfg.policeCombo)) return false;
   return !demoCfg.custom.some((p, i) => i !== skipSlot && p.en && demoClash(text, p.combo));
 }
 
 const demoWifi = { ssid: '', pass: '', apssid: 'Hyper VCU', appass: 'hypervcu', hidden: 0 };
 
 let demoSoc = 82;
+let demoOdo = null; /* odometer value waiting for the confirmation: { km, ok, until } */
 const demoTrip = { km: 3.2, wh: 61, s: 640, max: 24.3, odo: 1234.5, last: Date.now() };
 function demoState() {
+  if (demoOdo && Date.now() >= demoOdo.ok) { demoTrip.odo = demoOdo.km; demoOdo = null; }
   const t = Date.now() / 1000;
   const dtDemo = Math.min(2, (Date.now() - demoTrip.last) / 1000);
   demoTrip.last = Date.now();
@@ -437,7 +443,8 @@ function demoState() {
   const demoWarn = /[?&]warn(=|&|$)/.test(location.search); /* ?demo&warn shows some warnings */
   return {
     alarm: Date.now() < demoAlarmUntil, alarms: 0,
-    pkw: demoTrip.peak, dispOff: demoCfg.displayOff,
+    odoPend: demoOdo ? demoOdo.km : -1, odoLeft: demoOdo ? Math.ceil((demoOdo.until - Date.now()) / 1000) : 0,
+    pkw: demoTrip.peak, dispOff: demoCfg.displayOff, police: false,
     valet: demoCfg.valet.on, cruise: demoCfg.cruise.en && Math.floor(t / 30) % 2 ? 18 : 0, fprof: -1, fwOk: 1, fwLim: 0,
     odo: demoTrip.odo, trkm: demoTrip.km, trwh: demoTrip.wh, trs: Math.floor(demoTrip.s), trmax: demoTrip.max,
     up: Math.floor(t % 100000),
@@ -485,10 +492,11 @@ function demoApi(path, data) {
       return resolve({ ok: true });
     }
     if (path === '/api/odo') {
-      demoTrip.odo = Number(data && data.km) || 0;
+      const km = Number(data && data.km);
+      demoOdo = km >= 0 ? { km, ok: Date.now() + 4000, until: Date.now() + 30000 } : null; /* the demo confirms after 4 s */
       return resolve({ ok: true });
     }
-    if (path === '/api/info') return resolve({ version: '1.5', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
+    if (path === '/api/info') return resolve({ version: '1.6', edition: 'Police Edition', build: 'demo', date: '2026-11-02', upstream: '0.1.10' });
     if (path === '/api/config') {
       if (data) {
         for (const [k, v] of Object.entries(data)) {
@@ -516,6 +524,11 @@ function demoApi(path, data) {
           if (m) {
             if (!demoComboFree(String(v), +m[1], false)) { const err = new Error('HTTP 409'); err.status = 409; return reject(err); }
             demoCfg.custom[+m[1]].combo = String(v);
+            continue;
+          }
+          if (k === 'police_combo') {
+            if (!demoComboFree(String(v), 'police', false)) { const err = new Error('HTTP 409'); err.status = 409; return reject(err); }
+            demoCfg.policeCombo = String(v);
             continue;
           }
           if (k === 'master_combo') {
