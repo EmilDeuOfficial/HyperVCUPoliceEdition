@@ -59,7 +59,7 @@ const I18N = {
     wifiSaved: 'WiFi saved. Restart the VCU.', wifiSaveFail: 'Saving the WiFi settings failed',
     wifiPassShort: 'The access point password needs at least 8 characters', wifiLoadFail: 'Could not load the WiFi settings',
     rebooting: 'Restarting. Reconnect in a few seconds.',
-    firmware: 'Firmware', fwVersion: 'Version', fwEdition: 'Edition', fwBuild: 'Build', fwBasedOn: 'Based on upstream',
+    firmware: 'Firmware', fwVersion: 'Version', fwEdition: 'Edition', fwBuild: 'Build', fwBasedOn: 'Fork of HyperVCU', forkNote: 'Fork of HyperVCU by Ultrawipf',
     fwUpdate: 'Firmware update', fwOpenUpdater: 'Open updater',
 
     units: 'Speed unit',
@@ -176,7 +176,7 @@ const I18N = {
     wifiSaved: 'WLAN gespeichert. VCU neu starten.', wifiSaveFail: 'WLAN-Einstellungen konnten nicht gespeichert werden',
     wifiPassShort: 'Das Hotspot-Passwort braucht mindestens 8 Zeichen', wifiLoadFail: 'WLAN-Einstellungen konnten nicht geladen werden',
     rebooting: 'Neustart. In einigen Sekunden neu verbinden.',
-    firmware: 'Firmware', fwVersion: 'Version', fwEdition: 'Edition', fwBuild: 'Build', fwBasedOn: 'Basiert auf Upstream',
+    firmware: 'Firmware', fwVersion: 'Version', fwEdition: 'Edition', fwBuild: 'Build', fwBasedOn: 'Fork von HyperVCU', forkNote: 'Fork von HyperVCU (Ultrawipf)',
     fwUpdate: 'Firmware-Update', fwOpenUpdater: 'Updater öffnen',
 
     units: 'Geschwindigkeitseinheit',
@@ -293,7 +293,7 @@ const I18N = {
     wifiSaved: 'WiFi guardado. Reinicia la VCU.', wifiSaveFail: 'No se pudo guardar el WiFi',
     wifiPassShort: 'La contraseña del punto de acceso necesita al menos 8 caracteres', wifiLoadFail: 'No se pudo cargar el WiFi',
     rebooting: 'Reiniciando. Vuelve a conectar en unos segundos.',
-    firmware: 'Firmware', fwVersion: 'Versión', fwEdition: 'Edición', fwBuild: 'Compilación', fwBasedOn: 'Basado en upstream',
+    firmware: 'Firmware', fwVersion: 'Versión', fwEdition: 'Edición', fwBuild: 'Compilación', fwBasedOn: 'Fork de HyperVCU', forkNote: 'Fork de HyperVCU (Ultrawipf)',
     fwUpdate: 'Actualización de firmware', fwOpenUpdater: 'Abrir actualizador',
 
     units: 'Unidad de velocidad',
@@ -410,7 +410,7 @@ const I18N = {
     wifiSaved: 'WiFi enregistré. Redémarrez la VCU.', wifiSaveFail: 'Échec de l\'enregistrement du WiFi',
     wifiPassShort: 'Le mot de passe du point d\'accès doit avoir au moins 8 caractères', wifiLoadFail: 'Impossible de charger le WiFi',
     rebooting: 'Redémarrage. Reconnectez-vous dans quelques secondes.',
-    firmware: 'Firmware', fwVersion: 'Version', fwEdition: 'Édition', fwBuild: 'Build', fwBasedOn: 'Basé sur upstream',
+    firmware: 'Firmware', fwVersion: 'Version', fwEdition: 'Édition', fwBuild: 'Build', fwBasedOn: 'Fork de HyperVCU', forkNote: 'Fork de HyperVCU (Ultrawipf)',
     fwUpdate: 'Mise à jour du firmware', fwOpenUpdater: 'Ouvrir l\'outil de mise à jour',
 
     units: 'Unité de vitesse',
@@ -527,7 +527,7 @@ const I18N = {
     wifiSaved: 'WiFi сохранён. Перезапустите VCU.', wifiSaveFail: 'Не удалось сохранить настройки WiFi',
     wifiPassShort: 'Пароль точки доступа должен быть не короче 8 символов', wifiLoadFail: 'Не удалось загрузить настройки WiFi',
     rebooting: 'Перезапуск. Подключитесь снова через несколько секунд.',
-    firmware: 'Прошивка', fwVersion: 'Версия', fwEdition: 'Редакция', fwBuild: 'Сборка', fwBasedOn: 'Основано на upstream',
+    firmware: 'Прошивка', fwVersion: 'Версия', fwEdition: 'Редакция', fwBuild: 'Сборка', fwBasedOn: 'Форк HyperVCU', forkNote: 'Форк HyperVCU (Ultrawipf)',
     fwUpdate: 'Обновление прошивки', fwOpenUpdater: 'Открыть обновление',
 
     units: 'Единица скорости',
@@ -644,7 +644,7 @@ const I18N = {
     wifiSaved: 'WiFi 已保存，请重启 VCU', wifiSaveFail: '保存 WiFi 设置失败',
     wifiPassShort: '热点密码至少需要 8 个字符', wifiLoadFail: '无法加载 WiFi 设置',
     rebooting: '正在重启，请几秒后重新连接。',
-    firmware: '固件', fwVersion: '版本', fwEdition: '版本类型', fwBuild: '构建', fwBasedOn: '基于上游版本',
+    firmware: '固件', fwVersion: '版本', fwEdition: '版本类型', fwBuild: '构建', fwBasedOn: 'HyperVCU 分支', forkNote: 'Ultrawipf 的 HyperVCU 分支版本',
     fwUpdate: '固件更新', fwOpenUpdater: '打开更新页',
 
     units: '速度单位',

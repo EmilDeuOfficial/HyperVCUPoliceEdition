@@ -2,6 +2,8 @@
 
 A DIY replacement vehicle controller for the Joyor T6E scooter - ESP32-S3 firmware that drives a VESC motor controller and keeps the original display and controls.
 
+> **This is a fork of [HyperVCU](https://github.com/Ultrawipf/hypervcu) by Ultrawipf**, started at upstream version 0.1.10. It is not the original project. For the original firmware and hardware, use the upstream repository.
+
 ![Version](https://img.shields.io/badge/version-v1.6-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-ESP32--S3-blue)
 ![Framework](https://img.shields.io/badge/framework-PlatformIO%20%2B%20Arduino-lightgrey)

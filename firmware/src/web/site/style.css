@@ -963,3 +963,6 @@ input[type="range"]:not(.picker-hue)::-moz-range-thumb { width: 14px; height: 14
 .odo-confirm span { flex: 1 1 100%; }
 .odo-confirm b { font-variant-numeric: tabular-nums; }
 .odo-confirm .btn { margin-left: auto; }
+
+.app-foot { margin-top: 1.6rem; text-align: center; font-size: .82rem; }
+.app-foot a { color: var(--mute); }
